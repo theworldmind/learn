@@ -1,0 +1,17 @@
+{
+  "name": "learn — vize çalışma oyunu",
+  "short_name": "learn",
+  "description": "Hukuk fakültesi 1. sınıf vize notlarından hazırlanmış quiz, blitz, olay çözme ve bilgi kartı oyunları.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f2ee",
+  "theme_color": "#1d1b18",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
