@@ -195,7 +195,47 @@
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if ((location.hash || '#/') === '#/') render(); });
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const UA = navigator.userAgent;
+  const isIOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /android/i.test(UA);
+  const isSamsung = /SamsungBrowser/i.test(UA);
+  const iosNotSafari = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|Line\//i.test(UA);
+  const inApp = /Instagram|FBAN|FBAV|Line\/|WhatsApp|Twitter|TikTok|Snapchat/i.test(UA);
+  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Learn ana ekrana eklendi'); });
+  let evtWaiters = [];
+  window.addEventListener('beforeinstallprompt', () => { evtWaiters.forEach(f => f()); evtWaiters = []; });
+  function nativeInstall() {
+    const e = installEvt; installEvt = null;
+    e.prompt();
+    e.userChoice.then(r => { if (r && r.outcome === 'accepted') { S.installed = 1; save(); } render(); }).catch(() => render());
+  }
+  function installSheet(btn) {
+    if (installEvt) return nativeInstall();
+    if (!isIOS && !inApp) {
+      // Android/masaüstü: tarayıcının yükleme izni birkaç saniye içinde gelebilir, bekle ve direkt yükle
+      if (btn) { btn.dataset.label = btn.textContent; btn.textContent = '…'; }
+      let done = false;
+      const t = setTimeout(() => { if (done) return; done = true; if (btn) btn.textContent = btn.dataset.label; showGuide(); }, 2500);
+      evtWaiters.push(() => { if (done) return; done = true; clearTimeout(t); if (btn) btn.textContent = btn.dataset.label; nativeInstall(); });
+      return;
+    }
+    showGuide();
+  }
+  function showGuide() {
+    const step = (n, html) => `<div class="istep"><span class="n">${n}</span><div>${html}</div></div>`;
+    const shareIc = '<span class="kbd"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4M5.5 11.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-8"/></svg></span>';
+    const dots = '<span class="kbd">⋮</span>';
+    let title, steps;
+    if (inApp) { title = 'Önce tarayıcıda aç'; steps = step(1, 'Bu sayfayı bir uygulamanın içinden açtın. Sağ üstteki menüden <b>Tarayıcıda aç</b>\'ı seç.') + step(2, isIOS ? '<b>Safari</b>\'de açıldıktan sonra Paylaş ' + shareIc + ' → <b>Ana Ekrana Ekle</b>.' : '<b>Chrome</b>\'da açıldıktan sonra ' + dots + ' → <b>Uygulamayı yükle</b>.'); }
+    else if (isIOS) { title = 'iPhone\'a yükle'; steps = (iosNotSafari ? step('!', 'En sorunsuz kurulum için sayfayı <b>Safari</b>\'de aç.') : '') + step(1, 'Alttaki (veya üstteki) <b>Paylaş</b> düğmesine dokun ' + shareIc) + step(2, 'Listeyi aşağı kaydır ve <b>Ana Ekrana Ekle</b>\'yi seç.') + step(3, 'Sağ üstte <b>Ekle</b>\'ye dokun. Learn ikonu ana ekranında belirir.'); }
+    else if (isSamsung) { title = 'Telefona yükle'; steps = step(1, 'Alttaki menü ' + '<span class="kbd">≡</span>' + ' düğmesine dokun.') + step(2, '<b>Sayfayı ekle</b> → <b>Ana ekran</b>\'ı seç.') + step(3, 'Learn ikonu ana ekranında belirir.'); }
+    else if (isAndroid) { title = 'Telefona yükle'; steps = step(1, 'Sağ üstteki ' + dots + ' menüsüne dokun.') + step(2, '<b>Uygulamayı yükle</b> ya da <b>Ana ekrana ekle</b>\'yi seç.') + step(3, '<b>Yükle</b>\'ye dokun. Learn uygulama çekmecende ve ana ekranında belirir.'); }
+    else { title = 'Bilgisayara yükle'; steps = step(1, 'Chrome veya Edge\'de adres çubuğunun sağındaki <b>Yükle</b> simgesine tıkla.') + step(2, 'Telefonda kullanmak için bu sayfayı telefonundan aç: <b>theworldmind.github.io/learn</b>'); }
+    const m = document.createElement('div'); m.className = 'scrim sheetwrap';
+    m.innerHTML = `<div class="isheet"><div class="grab"></div><div class="ihead"><img src="icons/logo.png" alt=""><div><b>${title}</b><span>Uygulama gibi tam ekran açılır, internetsiz de çalışır. Ücretsiz.</span></div></div>${steps}<button class="btn" data-x>Anladım</button></div>`;
+    m.addEventListener('click', e => { e.stopPropagation(); if (e.target === m || e.target.closest('[data-x]')) { m.classList.add('out'); setTimeout(() => m.remove(), 250); } });
+    document.body.appendChild(m);
+  }
 
   /* ---------- ekranlar ---------- */
   function renderHome() {
@@ -204,8 +244,8 @@
     const hour = new Date().getHours();
     const greet = hour < 5 ? 'İyi geceler' : hour < 12 ? 'Günaydın' : hour < 18 ? 'İyi günler' : 'İyi akşamlar';
     let ins = '';
-    if (!standalone() && !S.hideInstall && (installEvt || isIOS)) {
-      ins = `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Learn'ü ana ekrana ekle</b><span>${installEvt ? 'Uygulama gibi açılır, internetsiz çalışır.' : 'Safari\'de Paylaş → Ana Ekrana Ekle'}</span></div>${installEvt ? '<button class="get" data-act="install">YÜKLE</button>' : '<button class="get" data-act="hideinstall">TAMAM</button>'}</div>`;
+    if (!standalone() && !S.hideInstall) {
+      ins = `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Learn uygulamasını indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>`;
     }
     const wc = Object.keys(S.wrong).length;
     const feat = wc >= 3
@@ -307,6 +347,7 @@
         <div class="cell ic">${sq('moon', '#5856d6')}<div class="body"><div class="t">Görünüm</div></div>${seg('theme', th, [['auto', 'Oto'], ['light', 'Açık'], ['dark', 'Koyu']])}</div>
       </div><div class="gf">Titreşim yalnızca destekleyen cihazlarda (Android) çalışır.</div></div>
       <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} soru · ${D.tf.filter(q => q.d === c.id).length} D/Y · ${D.cards.filter(q => q.d === c.id).length} kart${o ? ' · ' + o + ' açık uçlu' : ''}</div></div></div>`; }).join('')}</div></div>
+      ${standalone() ? '' : `<div><div class="gh">Uygulama olarak kullan</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Learn'ü telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
       <div><div class="gh">Diğer</div><div class="group">
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
@@ -536,7 +577,7 @@
     const o = document.createElement('div'); o.className = 'ob';
     const mock = (x, y, r, z, g) => `<div class="mock" style="transform:translate(calc(-50% + ${x}px),${y}px) rotate(${r}deg);z-index:${z}"><div class="l" style="width:40%"></div><div class="l" style="width:85%;height:12px;background:var(--label3)"></div><div class="o ${g === 0 ? 'g' : ''}"><i></i></div><div class="o ${g === 1 ? 'g' : ''}"><i></i></div><div class="o"><i></i></div></div>`;
     o.innerHTML = `<button class="skip" data-ob="skip">Atla</button><div class="pages">
-      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Learn'e<br>hoş geldin</h1><p class="lead">Vize notların artık bir oyun. Çalış, yarış, tekrar et ve konuları gerçekten öğren.</p></section>
+      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Learn'e<br>hoş geldin</h1><p class="lead">Vize notların artık bir oyun. Çalış, yarış, tekrar et ve konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
       <section class="pg"><h1 style="margin-top:0">Öğrenmenin<br>dört yolu</h1><div class="flist">
         <div class="fi">${sq('play', 'var(--blue)')}<div><b>Quiz ve deneme sınavı</b><span>Her cevaptan sonra kısa, net bir açıklama.</span></div></div>
         <div class="fi">${sq('scale', 'var(--indigo)')}<div><b>Olay çöz</b><span>Pratik çalışmalardaki olaylarla sınav gibi düşün.</span></div></div>
@@ -562,6 +603,7 @@
       const b = e.target.closest('[data-ob]'); if (!b) return;
       haptic(8);
       if (b.dataset.ob === 'skip') return goTo(3);
+      if (b.dataset.ob === 'install') return installSheet();
       const k = idx(); if (k < 3) return goTo(k + 1);
       S.name = (o.querySelector('#obn').value || '').trim().slice(0, 30); S.onboarded = true; save();
       o.style.transition = 'opacity .35s,transform .45s var(--ease)'; o.style.opacity = 0; o.style.transform = 'scale(1.04)';
@@ -616,7 +658,7 @@
       case 'savename': { S.name = document.getElementById('nm').value.trim().slice(0, 30); save(); if (document.activeElement) document.activeElement.blur(); render(); toast('check', 'var(--green)', 'Kaydedildi'); break; }
       case 'intro': onboarding(); break;
       case 'reset': alertBox('İlerleme sıfırlansın mı?', 'XP, seri, rozetler ve tekrar listesi silinir. Bu işlem geri alınamaz.', 'Sıfırla', () => { const st = S.settings, nm = S.name; S = defaults(); S.settings = st; S.name = nm; S.onboarded = true; save(); render(); toast('trash', 'var(--red)', 'İlerleme sıfırlandı'); }, true); break;
-      case 'install': if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); } break;
+      case 'install': installSheet(el.classList.contains('get') ? el : el.querySelector('.get')); break;
       case 'hideinstall': S.hideInstall = 1; save(); render(); break;
     }
   });
