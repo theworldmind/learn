@@ -1,6 +1,6 @@
 {
-  "name": "Learn",
-  "short_name": "Learn",
+  "name": "Kanuni",
+  "short_name": "Kanuni",
   "description": "Hukuk fakültesi 1. sınıf vize notlarından hazırlanmış quiz, blitz, olay çözme ve bilgi kartı oyunları.",
   "lang": "tr",
   "start_url": "./",

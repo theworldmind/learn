@@ -1,5 +1,5 @@
 /* learn service worker: internetsiz çalışma */
-const CACHE = 'learn-v4-2026-12-05';
+const CACHE = 'kanuni-v5-2026-12-05';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/data.js', 'js/app.js', 'js/icons.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png', 'icons/logo.png'

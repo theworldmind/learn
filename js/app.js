@@ -1,4 +1,4 @@
-/* Learn — vize çalışma uygulaması */
+/* Kanuni — vize çalışma uygulaması */
 (function () {
   'use strict';
   const D = window.LEARN_DATA, P = window.ICONS;
@@ -160,7 +160,7 @@
   /* ---------- kurulum (PWA) ---------- */
   let installEvt = null, evtWaiters = [];
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; evtWaiters.forEach(f => f()); evtWaiters = []; });
-  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Learn ana ekrana eklendi'); });
+  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Kanuni ana ekrana eklendi'); });
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const UA = navigator.userAgent;
   const isIOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -202,7 +202,7 @@
     const date = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
     const hour = new Date().getHours();
     const greet = hour < 5 ? 'İyi geceler' : hour < 12 ? 'Günaydın' : hour < 18 ? 'İyi günler' : 'İyi akşamlar';
-    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Learn uygulamasını indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
+    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Kanuni'yi indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
     const ne = nextExam();
     const count = ne ? (() => { const c = COURSE[ne.cid], m = mastery(courseItems(ne.cid)); return `<div class="card countdown press" data-go="#/c/${ne.cid}" style="margin-bottom:14px"><div class="dd" style="background:${c.c}"><div><b>${ne.days}</b><small>${ne.days === 0 ? 'bugün' : 'gün'}</small></div></div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:17px">${esc(c.name)} vizesi</div><div class="sub2">${ne.days === 0 ? 'Sınav bugün, başarılar!' : ne.days === 1 ? 'Yarın sınav var.' : ne.days + ' gün kaldı'} · hazırlık %${m}</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</div>`; })() : '';
     const tp = S.testPref, tcourse = tp.cid && COURSE[tp.cid] ? COURSE[tp.cid].name : 'Karma (tüm dersler)';
@@ -339,13 +339,13 @@
         <div class="cell ic">${sq('speaker', 'var(--pink)')}<div class="body"><div class="t">Ses efektleri</div></div>${sw('sound', st.sound)}</div>
         <div class="cell ic">${sq('phone', 'var(--indigo)')}<div class="body"><div class="t">Titreşim</div></div>${sw('vib', st.vib)}</div>
       </div></div>
-      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Learn'ü telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
+      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Kanuni'yi telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
       <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} soru · ${D.tf.filter(q => q.d === c.id).length} D/Y · ${D.cards.filter(q => q.d === c.id).length} kart${o ? ' · ' + o + ' açık uçlu' : ''}</div></div></div>`; }).join('')}</div><div class="gf">Bütün sorularda her şıkkın açıklaması ve sınav ipucu var.</div></div>
       <div><div class="gh">Diğer</div><div class="group">
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
       </div><div class="gf">İlerlemen yalnızca bu cihazda saklanır. İçerik sürümü ${D.version}.</div></div>
-      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Learn</div><div class="tiny">Vizelerde başarılar.</div></div>
+      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Kanuni</div><div class="tiny">Vizelerde başarılar.</div></div>
     </div>`;
   }
 
@@ -668,14 +668,14 @@
   /* ---------- açılış + tanıtım ---------- */
   function splash(done) {
     const s = document.createElement('div'); s.className = 'splash';
-    s.innerHTML = '<img src="icons/logo.png" alt="Learn">'; document.body.appendChild(s);
+    s.innerHTML = '<img src="icons/logo.png" alt="Kanuni">'; document.body.appendChild(s);
     setTimeout(() => { s.classList.add('out'); done && done(); setTimeout(() => s.remove(), 500); }, 950);
   }
   function onboarding() {
     const o = document.createElement('div'); o.className = 'ob';
     const mock = (x, y, r, z, g) => `<div class="mock" style="transform:translate(calc(-50% + ${x}px),${y}px) rotate(${r}deg);z-index:${z}"><div class="l" style="width:40%"></div><div class="l" style="width:85%;height:12px;background:var(--label3)"></div><div class="o ${g === 0 ? 'g' : ''}"><i></i></div><div class="o ${g === 1 ? 'g' : ''}"><i></i></div><div class="o"><i></i></div></div>`;
     o.innerHTML = `<button class="skip" data-ob="skip">Atla</button><div class="pages">
-      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Learn'e<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
+      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Kanuni'ye<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
       <section class="pg"><h1 style="margin-top:0">Sınav gibi<br>çalış</h1><div class="flist">
         <div class="fi">${sq('doc', 'var(--blue)')}<div><b>Profesyonel testler</b><span>Öğrenme ya da sınav modu, soru haritası, işaretleme ve süre.</span></div></div>
         <div class="fi">${sq('bulb', 'var(--orange)')}<div><b>Şık şık çözüm</b><span>Her şıkkın neden doğru ya da yanlış olduğu ve sınav ipucu.</span></div></div>
