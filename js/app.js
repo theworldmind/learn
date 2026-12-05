@@ -261,6 +261,8 @@
       const l = courseItems(c.id), m = mastery(l);
       return `<button class="cell ic lgi" data-go="#/c/${c.id}">${sq(c.i, c.c, 'lg')}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">%${m} hâkimiyet · ${l.length} soru</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</button>`;
     }).join('');
+    const bankN = D.mcq.length, unseen = D.mcq.filter(q => !S.perQ[q.id]).length;
+    const bank = S.bankSeen !== bankN ? `<div class="card bank rise">${sq('sparkle', 'var(--blue)', 'lg')}<div class="body"><b>Soru bankası büyüdü</b><span>Toplam ${bankN.toLocaleString('tr-TR')} test sorusu · ${unseen.toLocaleString('tr-TR')} tanesini henüz görmedin</span><div class="row2"><button class="btn" data-act="newtest" data-c="" style="height:38px;font-size:15px">Yeni sorulardan test</button><button class="btn gray" data-act="bankok" style="height:38px;font-size:15px;width:auto;padding:0 16px">Tamam</button></div></div></div>` : '';
     const qd = qotdItem(), qdone = S.qotd && S.qotd.date === today();
     const qcard = qd ? `<div><div class="gh">Günün sorusu</div><button class="card qotd press" data-act="${qdone ? 'qotdrev' : 'qotd'}">${sq('sparkle', 'var(--orange)')}<div style="flex:1;min-width:0"><div class="t">${qdone ? (S.qotd.ok ? 'Bugünü kazandın' : 'Bugünün sorusu çözüldü') : 'Olay sorusu · +20 XP'}</div><div class="s">${qdone ? 'Yarın yeni bir olay seni bekliyor. Çözümü tekrar görmek için dokun.' : esc(qd.q.slice(0, 110)) + '…'}</div></div>${qdone ? I('check', 'chev') : I('chevR', 'chev')}</button></div>` : '';
     const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
@@ -268,7 +270,7 @@
     return nav('Bugün', '<div class="wm">Mekteb-i Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
-      ${ins}${count}
+      ${ins}${bank}${count}
       <div><button class="feature press" data-act="quicktest">${I('doc', 'glyph')}<div class="eyebrow">Test</div><h3>Teste başla</h3><p>${esc(tcourse)} · ${tp.n} soru · ${tp.mode === 'exam' ? 'sınav modu' : 'her sorudan sonra şık şık çözüm'}</p><span class="go">${I('play')} Başla</span></button>
         <div style="display:flex;justify-content:center;margin-top:6px"><button class="btn plain" data-go="#/test" style="height:38px;font-size:15px;width:auto">Testi ayarla</button></div></div>
       <div class="card hero" style="margin-top:6px">
@@ -290,17 +292,18 @@
     const topics = [...new Set(all.map(q => q.t))];
     const tfN = D.tf.filter(q => q.d === cid).length, kN = D.cards.filter(q => q.d === cid).length;
     const caseN = all.filter(q => q.c).length, openN = D.open.filter(q => q.d === cid).length;
-    const best = S.best['blitz:' + cid] || 0, m = mastery(all);
+    const best = S.best['blitz:' + cid] || 0, m = mastery(all), seenN = all.filter(q => S.perQ[q.id]).length;
     const ex = S.exams[cid];
     const M = (mode, ic, col, t, d, show = true) => show ? `<button class="cell ic" data-act="start" data-mode="${mode}" data-c="${cid}">${sq(ic, col)}<div class="body"><div class="t">${t}</div><div class="s">${d}</div></div>${I('chevR', 'chev')}</button>` : '';
     const tlist = topics.map(t => { const l = all.filter(q => q.t === t), mm = mastery(l); return `<div class="cell"><div class="body"><div class="t" style="font-size:16px">${esc(t)}</div><div class="s">${l.length} soru · %${mm}</div><div class="pbar"><i style="width:${mm}%;background:${c.c}"></i></div></div><button class="pillbtn" data-act="topictest" data-c="${cid}" data-t="${esc(t)}">Test ${I('chevR')}</button></div>`; }).join('');
     return nav(c.name, `<button class="nbtn" data-go="#/">${I('chevL')}Bugün</button>`) + `
     <div class="${still ? '' : 'rise'}">
-      <div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(c.i, c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${esc(c.name)}</div><div class="sub2" style="font-size:15px">${all.length} soru · %${m} hâkimiyet${ex ? ' · vize ' + new Date(ex).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : ''}</div></div></div>
+      <div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(c.i, c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${esc(c.name)}</div><div class="sub2" style="font-size:15px">${all.length} soru · ${seenN} çözüldü · %${m} hâkimiyet${ex ? ' · vize ' + new Date(ex).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : ''}</div></div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px">
         <button class="btn" data-act="coursetest" data-c="${cid}" data-mode="learn">${I('doc')} Test çöz</button>
         <button class="btn gray" data-act="coursetest" data-c="${cid}" data-mode="exam">${I('timer')} Deneme sınavı</button>
       </div>
+      ${all.length - seenN > 0 ? `<button class="btn plain" data-act="newtest" data-c="${cid}" style="margin-top:8px;height:40px;font-size:15px">${I('sparkle')} Görmediğin ${all.length - seenN} sorudan test</button>` : ''}
       <div><div class="gh">Konu konu test</div><div class="group">${tlist}</div><div class="gf">Her konunun yanındaki "Test" o konudan 10 soruluk öğrenme testi başlatır.</div></div>
       <div><div class="gh">Diğer çalışma yolları</div><div class="group">
         ${M('case', 'scale', 'var(--indigo)', 'Olay çöz', caseN + ' pratik olay', caseN > 0)}
@@ -327,8 +330,8 @@
       <div><div class="large">Yeni test</div><div class="subhead">Testini ayarla, sonra başla.</div></div>
       <div><div class="gh" style="margin-top:6px">Ders</div><div class="chips">${chips}</div></div>
       ${tchips ? `<div>${tchips}</div>` : ''}
-      <div><div class="gh">Soru sayısı</div>${seg('tpn', tp.n, [[10, '10'], [20, '20'], [40, '40']])}</div>
-      <div><div class="gh">Soru seçimi</div>${seg('tpp', tp.pick, [['smart', 'Akıllı'], ['random', 'Rastgele'], ['wrong', 'Yanlışlarım']])}<div class="gf">${tp.pick === 'smart' ? 'Görmediğin ve yanlış yaptığın sorular öne alınır.' : tp.pick === 'wrong' ? 'Yalnızca tekrar listendeki sorular gelir.' : 'Sorular tamamen rastgele seçilir.'}</div></div>
+      <div><div class="gh">Soru sayısı</div>${seg('tpn', tp.n, [[10, '10'], [20, '20'], [40, '40'], [60, '60']])}</div>
+      <div><div class="gh">Soru seçimi</div>${seg('tpp', tp.pick, [['smart', 'Akıllı'], ['new', 'Yeni'], ['random', 'Rastgele'], ['wrong', 'Yanlış']])}<div class="gf">${tp.pick === 'smart' ? 'Görmediğin ve yanlış yaptığın sorular öne alınır.' : tp.pick === 'new' ? 'Yalnızca daha önce hiç çözmediğin sorular gelir.' : tp.pick === 'wrong' ? 'Yalnızca tekrar listendeki sorular gelir.' : 'Sorular tamamen rastgele seçilir.'}</div></div>
       <div><div class="gh">Mod</div>${ch('learn', 'Öğrenme modu', 'Her sorudan sonra tüm şıkların açıklaması ve sınav ipucu.')}${ch('exam', 'Sınav modu', 'Süre işler (soru başına 1,5 dk). Çözümler test bitince açılır.')}</div>
       <div style="margin-top:22px"><button class="btn" data-act="starttest" ${pool.length ? '' : 'disabled'}>${I('play')} ${pool.length ? `Testi başlat · ${Math.min(tp.n, pool.length)} soru` : 'Bu seçimde soru yok'}</button></div>
     </div>`;
@@ -336,6 +339,7 @@
   function poolFor(tp) {
     let pool = courseItems(tp.cid).filter(q => !tp.t || q.t === tp.t);
     if (tp.pick === 'wrong') pool = pool.filter(q => q.id in S.wrong);
+    if (tp.pick === 'new') pool = pool.filter(q => !S.perQ[q.id]);
     return pool;
   }
 
@@ -854,6 +858,8 @@
       case 'tpt': tp.t = el.dataset.k; save(); refreshSetup(); break;
       case 'tpn': tp.n = +el.dataset.k; save(); refreshSetup(); break;
       case 'tpp': tp.pick = el.dataset.k; save(); refreshSetup(); break;
+      case 'bankok': S.bankSeen = D.mcq.length; save(); render(); break;
+      case 'newtest': { S.bankSeen = D.mcq.length; save(); const cid = el.dataset.c || null; const ids = shuffle(courseItems(cid).filter(q => !S.perQ[q.id]).map(q => q.id)).slice(0, 20); if (!ids.length) { toast('check', 'var(--green)', 'Görmediğin soru kalmadı'); break; } startTest({ ids, cid, n: ids.length, mode: 'learn' }); break; }
       case 'tpm': tp.mode = el.dataset.k; save(); refreshSetup(); break;
       case 'starttest': startTest(); break;
       case 'back': history.length > 1 ? history.back() : go('#/'); break;
