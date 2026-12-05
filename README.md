@@ -1,4 +1,4 @@
-# Kanuni
+# Mektebi Hukuk
 
 Hukuk Fakültesi 1. sınıf vize notlarından hazırlanmış, telefona kurulabilen çalışma oyunu.
 

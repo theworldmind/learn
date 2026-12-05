@@ -1,4 +1,4 @@
-/* Kanuni — vize çalışma uygulaması */
+/* Mektebi Hukuk — vize çalışma uygulaması */
 (function () {
   'use strict';
   const D = window.LEARN_DATA, P = window.ICONS;
@@ -19,11 +19,12 @@
   /* ---------- depolama ---------- */
   const dstr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const today = () => dstr(new Date());
-  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, vib: true, theme: 'auto', style: 'paper', fs: 'm' } });
+  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
   S.settings = Object.assign(defaults().settings, S.settings || {});
   S.testPref = Object.assign(defaults().testPref, S.testPref || {});
+  if (!S.mig2) { S.settings.theme = 'light'; S.settings.style = 'paper'; S.mig2 = 1; }
   ['hist', 'exams', 'notes'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
   if (S.daily.date !== today()) { S.daily = { date: today(), n: 0 }; save(); }
@@ -51,7 +52,7 @@
   const initial = () => (S.name || 'L').trim().charAt(0).toLocaleUpperCase('tr');
   const firstName = () => (S.name || '').trim().split(/\s+/)[0];
   const sq = (icon, color, cls = '') => `<span class="sq ${cls}" style="background:${color}">${I(icon)}</span>`;
-  const RANKS = [[12, 'Şeyhülislam'], [9, 'Kazasker'], [7, 'Kadı'], [5, 'Naib'], [3, 'Kâtip'], [1, 'Talebe']];
+  const RANKS = [[12, 'Şeyhülislam'], [9, 'Kazasker'], [7, 'Müderris'], [5, 'Muid'], [3, 'Kalfa'], [1, 'Talebe']];
   const RANK = l => RANKS.find(r => l >= r[0])[1];
 
   function ring(p, size, stroke, grad, inner) {
@@ -165,7 +166,7 @@
   /* ---------- kurulum (PWA) ---------- */
   let installEvt = null, evtWaiters = [];
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; evtWaiters.forEach(f => f()); evtWaiters = []; });
-  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Kanuni ana ekrana eklendi'); });
+  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Mektebi Hukuk ana ekrana eklendi'); });
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const UA = navigator.userAgent;
   const isIOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -207,7 +208,7 @@
     const date = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
     const hour = new Date().getHours();
     const greet = hour < 5 ? 'İyi geceler' : hour < 12 ? 'Günaydın' : hour < 18 ? 'İyi günler' : 'İyi akşamlar';
-    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Kanuni'yi indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
+    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Mektebi Hukuk'u indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
     const ne = nextExam();
     const count = ne ? (() => { const c = COURSE[ne.cid], m = mastery(courseItems(ne.cid)); return `<div class="card countdown press" data-go="#/c/${ne.cid}" style="margin-bottom:14px"><div class="dd" style="background:${c.c}"><div><b>${ne.days}</b><small>${ne.days === 0 ? 'bugün' : 'gün'}</small></div></div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:17px">${esc(c.name)} vizesi</div><div class="sub2">${ne.days === 0 ? 'Sınav bugün, başarılar!' : ne.days === 1 ? 'Yarın sınav var.' : ne.days + ' gün kaldı'} · hazırlık %${m}</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</div>`; })() : '';
     const tp = S.testPref, tcourse = tp.cid && COURSE[tp.cid] ? COURSE[tp.cid].name : 'Karma (tüm dersler)';
@@ -221,7 +222,7 @@
     const qcard = qd ? `<div><div class="gh">Günün sorusu</div><button class="card qotd press" data-act="${qdone ? 'qotdrev' : 'qotd'}">${sq('sparkle', 'var(--orange)')}<div style="flex:1;min-width:0"><div class="t">${qdone ? (S.qotd.ok ? 'Bugünü kazandın' : 'Bugünün sorusu çözüldü') : 'Olay sorusu · +20 XP'}</div><div class="s">${qdone ? 'Yarın yeni bir olay seni bekliyor. Çözümü tekrar görmek için dokun.' : esc(qd.q.slice(0, 110)) + '…'}</div></div>${qdone ? I('check', 'chev') : I('chevR', 'chev')}</button></div>` : '';
     const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
       .map(([m, i, c, t, s]) => `<button class="tile press" data-act="${m === 'duel' ? 'newduel' : 'start'}" data-mode="${m}" data-c="">${sq(i, c, 'lg')}<div><b>${t}</b><span>${s}</span></div></button>`).join('');
-    return nav('Bugün', '<div class="wm">Kanuni</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
+    return nav('Bugün', '<div class="wm">Mektebi Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
       ${ins}${count}
@@ -347,13 +348,13 @@
         <div class="cell ic">${sq('speaker', 'var(--pink)')}<div class="body"><div class="t">Ses efektleri</div></div>${sw('sound', st.sound)}</div>
         <div class="cell ic">${sq('phone', 'var(--indigo)')}<div class="body"><div class="t">Titreşim</div></div>${sw('vib', st.vib)}</div>
       </div></div>
-      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Kanuni'yi telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
+      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Mektebi Hukuk'u telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
       <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} soru · ${D.tf.filter(q => q.d === c.id).length} D/Y · ${D.cards.filter(q => q.d === c.id).length} kart${o ? ' · ' + o + ' açık uçlu' : ''}</div></div></div>`; }).join('')}</div><div class="gf">Bütün sorularda her şıkkın açıklaması ve sınav ipucu var.</div></div>
       <div><div class="gh">Diğer</div><div class="group">
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
       </div><div class="gf">İlerlemen yalnızca bu cihazda saklanır. İçerik sürümü ${D.version}.</div></div>
-      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Kanuni</div><div class="tiny">Vizelerde başarılar.</div></div>
+      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Mektebi Hukuk</div><div class="tiny">Vizelerde başarılar.</div></div>
     </div>`;
   }
 
@@ -492,8 +493,8 @@
   }
   async function shareDuel(g) {
     const url = location.origin + location.pathname + `#/duel/${g.duel.seed.toString(36)}/${g.ok}/${encodeURIComponent(firstName() || 'Arkadaşın')}`;
-    const text = `Kanuni'de seni düelloya çağırıyorum! Ben 10 sorudan ${g.ok} yaptım, sen kaç yaparsın?`;
-    try { if (navigator.share) { await navigator.share({ title: 'Kanuni düello', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const text = `Mektebi Hukuk'ta seni düelloya çağırıyorum! Ben 10 sorudan ${g.ok} yaptım, sen kaç yaparsın?`;
+    try { if (navigator.share) { await navigator.share({ title: 'Mektebi Hukuk düello', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text + ' ' + url); toast('check', 'var(--green)', 'Düello linki kopyalandı'); } catch (e) { sheet(`<h3>Düello linki</h3><div class="sub2" style="margin-bottom:10px">Linki kopyalayıp arkadaşına gönder.</div><textarea readonly style="min-height:90px">${esc(text + ' ' + url)}</textarea><button class="btn" data-x style="margin-top:12px">Tamam</button>`); }
   }
   function notesGroup() {
@@ -718,14 +719,14 @@
   /* ---------- açılış + tanıtım ---------- */
   function splash(done) {
     const s = document.createElement('div'); s.className = 'splash';
-    s.innerHTML = '<div class="sp-in"><img src="icons/logo.png" alt="Kanuni"><div class="sp-word">Kanuni</div><div class="sp-tag">Hukuk vize defteri</div></div>'; document.body.appendChild(s);
+    s.innerHTML = '<div class="sp-in"><img src="icons/logo.png" alt="Mektebi Hukuk"><div class="sp-word">Mektebi Hukuk</div><div class="sp-tag">Hukuk vize defteri</div></div>'; document.body.appendChild(s);
     setTimeout(() => { s.classList.add('out'); done && done(); setTimeout(() => s.remove(), 500); }, 950);
   }
   function onboarding() {
     const o = document.createElement('div'); o.className = 'ob';
     const mock = (x, y, r, z, g) => `<div class="mock" style="transform:translate(calc(-50% + ${x}px),${y}px) rotate(${r}deg);z-index:${z}"><div class="l" style="width:40%"></div><div class="l" style="width:85%;height:12px;background:var(--label3)"></div><div class="o ${g === 0 ? 'g' : ''}"><i></i></div><div class="o ${g === 1 ? 'g' : ''}"><i></i></div><div class="o"><i></i></div></div>`;
     o.innerHTML = `<button class="skip" data-ob="skip">Atla</button><div class="pages">
-      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Kanuni'ye<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
+      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Mektebi Hukuk'a<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
       <section class="pg"><h1 style="margin-top:0">Sınav gibi<br>çalış</h1><div class="flist">
         <div class="fi">${sq('doc', 'var(--blue)')}<div><b>Profesyonel testler</b><span>Öğrenme ya da sınav modu, soru haritası, işaretleme ve süre.</span></div></div>
         <div class="fi">${sq('bulb', 'var(--orange)')}<div><b>Şık şık çözüm</b><span>Her şıkkın neden doğru ya da yanlış olduğu ve sınav ipucu.</span></div></div>
