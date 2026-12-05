@@ -556,8 +556,10 @@
   /* ---------- oyunlar ---------- */
   function buildItem(q) {
     if (q.type === 'tf' || q.s) return { kind: 'tf', id: q.id, q };
-    const nums = q.o.every(o => /^[\d\-–]/.test(o.trim()));
-    return { kind: 'mcq', id: q.id, q, order: nums ? q.o.map((_, i) => i) : shuffle(q.o.map((_, i) => i)) };
+    const num = o => { const m = o.trim().replace(/[−–]/g, '-').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').match(/^-?\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(',', '.')) : NaN; };
+    const nums = q.o.every(o => !isNaN(num(o)));
+    const idx = q.o.map((_, i) => i);
+    return { kind: 'mcq', id: q.id, q, order: nums ? idx.sort((a, b) => num(q.o[a]) - num(q.o[b])) : shuffle(idx) };
   }
   function startGame(mode, cid) {
     const pool = courseItems(cid);
