@@ -1,4 +1,4 @@
-# Mektebi Hukuk
+# Mekteb-i Hukuk
 
 Hukuk Fakültesi 1. sınıf vize notlarından hazırlanmış, telefona kurulabilen çalışma oyunu.
 

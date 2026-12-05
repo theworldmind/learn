@@ -1,4 +1,4 @@
-/* Mektebi Hukuk — vize çalışma uygulaması */
+/* Mekteb-i Hukuk — vize çalışma uygulaması */
 (function () {
   'use strict';
   const D = window.LEARN_DATA, P = window.ICONS;
@@ -19,7 +19,7 @@
   /* ---------- depolama ---------- */
   const dstr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const today = () => dstr(new Date());
-  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
+  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, tick: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
   S.settings = Object.assign(defaults().settings, S.settings || {});
@@ -66,18 +66,61 @@
   function animateRings() { requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.ring-val[data-off]').forEach(c => { c.style.strokeDashoffset = c.dataset.off; }))); }
 
   /* ses + dokunsal */
-  let actx;
-  function haptic(n) { if (S.settings.vib && navigator.vibrate) try { navigator.vibrate(n); } catch (e) { } }
-  function beep(ok) {
-    haptic(ok ? 12 : [30, 50, 30]);
-    if (!S.settings.sound) return;
-    try {
-      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-      const t = actx.currentTime, g = actx.createGain(); g.connect(actx.destination);
-      (ok ? [880, 1318.5] : [311, 233]).forEach((f, i) => { const o = actx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(g); o.start(t + i * .08); o.stop(t + i * .08 + .18); });
-      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(ok ? .12 : .09, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + .32);
-    } catch (e) { }
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let hsw = null;
+  function iosTick() {
+    if (!hsw) { hsw = document.createElement('label'); hsw.setAttribute('aria-hidden', 'true'); hsw.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none'; const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1; hsw.appendChild(i); document.body.appendChild(hsw); }
+    try { hsw.click(); } catch (e) { }
   }
+  function haptic(n) {
+    if (!S.settings.vib) return;
+    if (navigator.vibrate) { try { navigator.vibrate(n); } catch (e) { } return; }
+    if (IOS) { iosTick(); if (Array.isArray(n)) setTimeout(iosTick, 90); }
+  }
+  let actx = null, out = null, rev = null, nbuf = null;
+  function ac() {
+    if (!actx) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { }
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(actx.destination);
+      out = actx.createGain(); out.gain.value = .9; out.connect(comp);
+      const len = actx.sampleRate * 1.1, ir = actx.createBuffer(2, len, actx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+      const cv = actx.createConvolver(); cv.buffer = ir; rev = actx.createGain(); rev.gain.value = .22; rev.connect(cv); cv.connect(comp);
+      nbuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate); const nd = nbuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function env(g, t, a, peak, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); }
+  function tone(f, t, dur, o = {}) {
+    const x = actx, os = x.createOscillator(), g = x.createGain();
+    os.type = o.type || 'sine'; os.frequency.setValueAtTime(f, t); if (o.to) os.frequency.exponentialRampToValueAtTime(o.to, t + (o.glide || dur * .6));
+    env(g, t, o.a || .006, o.v || .1, dur); os.connect(g); g.connect(out); if (o.rev) { const r = x.createGain(); r.gain.value = o.rev; g.connect(r); r.connect(rev); }
+    os.start(t); os.stop(t + dur + .05);
+  }
+  function noise(t, dur, o = {}) {
+    const x = actx, src = x.createBufferSource(), f = x.createBiquadFilter(), g = x.createGain();
+    src.buffer = nbuf; f.type = o.ft || 'bandpass'; f.frequency.setValueAtTime(o.f || 3000, t); if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t + dur); f.Q.value = o.q || 1;
+    env(g, t, o.a || .002, o.v || .1, dur); src.connect(f); f.connect(g); g.connect(out); if (o.rev) { const r = x.createGain(); r.gain.value = o.rev; g.connect(r); r.connect(rev); }
+    src.start(t, Math.random() * .5); src.stop(t + dur + .05);
+  }
+  const SFX = {
+    tap() { noise(actx.currentTime, .018, { f: 4200, q: 1.4, v: .16 }); tone(1750, actx.currentTime, .02, { v: .025 }); },
+    select() { const t = actx.currentTime; tone(560, t, .09, { to: 840, glide: .05, v: .1 }); noise(t, .02, { f: 3500, v: .08 }); },
+    toggle() { const t = actx.currentTime; noise(t, .015, { f: 3000, q: 2, v: .14 }); noise(t + .045, .015, { f: 4200, q: 2, v: .1 }); },
+    ok(combo) { const t = actx.currentTime, k = Math.pow(2, Math.min(6, Math.max(0, (combo || 1) - 1)) * 2 / 12); [[1046.5, 0], [1568, .085]].forEach(([f, d]) => { tone(f * k, t + d, .55, { v: .1, rev: .5 }); tone(f * 2 * k, t + d, .25, { v: .025, type: 'triangle' }); }); },
+    bad() { const t = actx.currentTime; tone(330, t, .2, { to: 233, type: 'triangle', v: .13 }); tone(262, t + .12, .28, { to: 185, type: 'triangle', v: .11 }); noise(t, .05, { ft: 'lowpass', f: 600, v: .1 }); },
+    tick(hi, urgent) { const t = actx.currentTime; noise(t, .012, { f: hi ? 2900 : 2200, q: 9, v: urgent ? .5 : .28 }); tone(hi ? 1900 : 1450, t, .03, { v: urgent ? .07 : .035 }); },
+    whoosh() { noise(actx.currentTime, .26, { f: 500, to: 2600, q: .8, v: .05, a: .08 }); },
+    flip() { const t = actx.currentTime; noise(t, .14, { ft: 'highpass', f: 1200, to: 5000, v: .07, a: .03 }); noise(t + .1, .02, { f: 2600, v: .1 }); },
+    win() { const t = actx.currentTime; [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => { tone(f, t + i * .085, .7, { v: .085, rev: .6 }); tone(f * 2, t + i * .085, .3, { v: .02, type: 'triangle' }); }); },
+    level() { const t = actx.currentTime; [1318.5, 1568, 1975.5, 2637, 3136].forEach((f, i) => tone(f, t + i * .055, .5, { v: .05, rev: .8 })); noise(t, .6, { ft: 'highpass', f: 6000, v: .03, a: .2, rev: .5 }); },
+    timeup() { const t = actx.currentTime; [784, 659.25, 523.25].forEach((f, i) => tone(f, t + i * .16, .4, { v: .1, type: 'triangle', rev: .3 })); }
+  };
+  function sfx(name, ...a) { if (!S.settings.sound) return; try { ac(); SFX[name](...a); } catch (e) { } }
+  function beep(ok, combo) { haptic(ok ? 12 : [30, 50, 30]); sfx(ok ? 'ok' : 'bad', combo); }
+  ['touchstart', 'pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (S.settings.sound) try { ac(); } catch (e) { } }, { passive: true, capture: true }));
 
   /* ---------- ilerleme ---------- */
   function record(id, ok, xpGain) {
@@ -92,10 +135,10 @@
     if (S.daily.date !== t) S.daily = { date: t, n: 0 };
     const before = S.daily.n; S.daily.n++;
     S.hist[t] = (S.hist[t] || 0) + 1;
-    if (before < S.goal && S.daily.n >= S.goal) setTimeout(() => { toast('target', 'var(--green)', 'Günlük hedef tamam!'); confetti(); }, 400);
+    if (before < S.goal && S.daily.n >= S.goal) setTimeout(() => { toast('target', 'var(--green)', 'Günlük hedef tamam!'); confetti(); sfx('win'); }, 400);
     if (S.streak.last !== t) { const y = new Date(); y.setDate(y.getDate() - 1); S.streak.days = S.streak.last === dstr(y) ? S.streak.days + 1 : 1; S.streak.last = t; }
     const lv1 = level(S.xp).l;
-    if (lv1 > lv0) setTimeout(() => toast('crown', 'var(--yellow)', RANK(lv1) !== RANK(lv0) ? 'Yeni unvan: ' + RANK(lv1) : 'Seviye ' + lv1), 700);
+    if (lv1 > lv0) setTimeout(() => sfx('level'), 650); setTimeout(() => toast('crown', 'var(--yellow)', RANK(lv1) !== RANK(lv0) ? 'Yeni unvan: ' + RANK(lv1) : 'Seviye ' + lv1), 700);
     checkBadges(); save();
   }
   const courseItems = cid => D.mcq.filter(q => !cid || q.d === cid);
@@ -166,7 +209,7 @@
   /* ---------- kurulum (PWA) ---------- */
   let installEvt = null, evtWaiters = [];
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; evtWaiters.forEach(f => f()); evtWaiters = []; });
-  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Mektebi Hukuk ana ekrana eklendi'); });
+  window.addEventListener('appinstalled', () => { installEvt = null; S.installed = 1; save(); toast('check', 'var(--green)', 'Mekteb-i Hukuk ana ekrana eklendi'); });
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const UA = navigator.userAgent;
   const isIOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -208,7 +251,7 @@
     const date = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
     const hour = new Date().getHours();
     const greet = hour < 5 ? 'İyi geceler' : hour < 12 ? 'Günaydın' : hour < 18 ? 'İyi günler' : 'İyi akşamlar';
-    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Mektebi Hukuk'u indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
+    const ins = !standalone() && !S.hideInstall ? `<div class="card install"><img src="icons/logo.png" alt=""><div class="body"><b>Mekteb-i Hukuk'u indir</b><span>Ana ekrana ekle, internetsiz çalışsın.</span></div><button class="get" data-act="install">YÜKLE</button><button class="x" data-act="hideinstall" aria-label="Kapat">${I('x')}</button></div>` : '';
     const ne = nextExam();
     const count = ne ? (() => { const c = COURSE[ne.cid], m = mastery(courseItems(ne.cid)); return `<div class="card countdown press" data-go="#/c/${ne.cid}" style="margin-bottom:14px"><div class="dd" style="background:${c.c}"><div><b>${ne.days}</b><small>${ne.days === 0 ? 'bugün' : 'gün'}</small></div></div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:17px">${esc(c.name)} vizesi</div><div class="sub2">${ne.days === 0 ? 'Sınav bugün, başarılar!' : ne.days === 1 ? 'Yarın sınav var.' : ne.days + ' gün kaldı'} · hazırlık %${m}</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</div>`; })() : '';
     const tp = S.testPref, tcourse = tp.cid && COURSE[tp.cid] ? COURSE[tp.cid].name : 'Karma (tüm dersler)';
@@ -222,7 +265,7 @@
     const qcard = qd ? `<div><div class="gh">Günün sorusu</div><button class="card qotd press" data-act="${qdone ? 'qotdrev' : 'qotd'}">${sq('sparkle', 'var(--orange)')}<div style="flex:1;min-width:0"><div class="t">${qdone ? (S.qotd.ok ? 'Bugünü kazandın' : 'Bugünün sorusu çözüldü') : 'Olay sorusu · +20 XP'}</div><div class="s">${qdone ? 'Yarın yeni bir olay seni bekliyor. Çözümü tekrar görmek için dokun.' : esc(qd.q.slice(0, 110)) + '…'}</div></div>${qdone ? I('check', 'chev') : I('chevR', 'chev')}</button></div>` : '';
     const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
       .map(([m, i, c, t, s]) => `<button class="tile press" data-act="${m === 'duel' ? 'newduel' : 'start'}" data-mode="${m}" data-c="">${sq(i, c, 'lg')}<div><b>${t}</b><span>${s}</span></div></button>`).join('');
-    return nav('Bugün', '<div class="wm">Mektebi Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
+    return nav('Bugün', '<div class="wm">Mekteb-i Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
       ${ins}${count}
@@ -346,15 +389,16 @@
       <div><div class="gh">Çalışma</div><div class="group">
         <div class="cell ic">${sq('target', 'var(--green)')}<div class="body"><div class="t">Günlük hedef</div></div>${seg('goal', S.goal, [[10, '10'], [20, '20'], [40, '40']])}</div>
         <div class="cell ic">${sq('speaker', 'var(--pink)')}<div class="body"><div class="t">Ses efektleri</div></div>${sw('sound', st.sound)}</div>
+        <div class="cell ic">${sq('timer', 'var(--orange)')}<div class="body"><div class="t">Saat tik sesi</div><div class="s">Blitz'de her saniye, testte son 1 dakikada</div></div>${sw('tick', st.tick)}</div>
         <div class="cell ic">${sq('phone', 'var(--indigo)')}<div class="body"><div class="t">Titreşim</div></div>${sw('vib', st.vib)}</div>
       </div></div>
-      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Mektebi Hukuk'u telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
+      ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Mekteb-i Hukuk'u telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
       <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} soru · ${D.tf.filter(q => q.d === c.id).length} D/Y · ${D.cards.filter(q => q.d === c.id).length} kart${o ? ' · ' + o + ' açık uçlu' : ''}</div></div></div>`; }).join('')}</div><div class="gf">Bütün sorularda her şıkkın açıklaması ve sınav ipucu var.</div></div>
       <div><div class="gh">Diğer</div><div class="group">
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
       </div><div class="gf">İlerlemen yalnızca bu cihazda saklanır. İçerik sürümü ${D.version}.</div></div>
-      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Mektebi Hukuk</div><div class="tiny">Vizelerde başarılar.</div></div>
+      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Mekteb-i Hukuk</div><div class="tiny">Vizelerde başarılar.</div></div>
     </div>`;
   }
 
@@ -389,14 +433,15 @@
       body += '<div class="opts">' + it.order.map((oi, k) => `<button class="opt ${sel === oi ? 'sel' : ''}" data-act="tpick" data-o="${oi}"><span class="k">${L[k]}</span><span>${esc(q.o[oi])}</span></button>`).join('') + '</div>';
     } else {
       const ok = sel === q.a, empty = sel === undefined;
-      body += `<div class="verdict ${empty ? 'empty' : ok ? 'ok' : 'bad'}">${sq(empty ? 'info' : ok ? 'check' : 'x', empty ? 'var(--label3)' : ok ? 'var(--green)' : 'var(--red)')}${empty ? 'Boş bıraktın' : ok ? 'Doğru cevap' : 'Yanlış cevap'}</div>`;
-      body += '<div class="opts sol">' + it.order.map((oi, k) => {
+      const fr = g.fresh === g.i ? ' fresh' : '';
+      body += `<div class="verdict ${empty ? 'empty' : ok ? 'ok' : 'bad'}${fr}">${sq(empty ? 'info' : ok ? 'check' : 'x', empty ? 'var(--label3)' : ok ? 'var(--green)' : 'var(--red)')}${empty ? 'Boş bıraktın' : ok ? 'Doğru cevap' : 'Yanlış cevap'}</div>`;
+      body += `<div class="opts sol${fr}">` + it.order.map((oi, k) => {
         const isA = oi === q.a, isP = oi === sel;
         const cls = isA ? 'ok' : isP ? 'bad' : '';
         const mark = isA ? I('check') : isP ? I('x') : L[k];
         const lab = isA ? (isP ? 'Senin cevabın · doğru' : 'Doğru cevap') : isP ? 'Senin cevabın' : '';
         const x = q.x && q.x[oi] ? q.x[oi] : (isA && q.e ? q.e : '');
-        return `<div class="opt ${cls}"><div class="row1"><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></div>${lab ? `<div class="badge2">${lab}</div>` : ''}${x ? `<div class="xp">${esc(x)}</div>` : ''}</div>`;
+        return `<div class="opt ${cls}${isP ? ' pk' : ''}" style="--d:${k}"><div class="row1"><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></div>${lab ? `<div class="badge2">${lab}</div>` : ''}${x ? `<div class="xp">${esc(x)}</div>` : ''}</div>`;
       }).join('') + '</div>';
       if (q.tip) body += `<div class="tip"><b>${I('bulb')} Sınav ipucu</b>${esc(q.tip)}</div>`;
       const nt = S.notes[q.id];
@@ -414,15 +459,15 @@
     const g = game; if (g.done) return;
     const learn = g.tmode === 'learn';
     if (learn && g.ans[g.i] !== undefined) return;
-    g.ans[g.i] = oi; haptic(8);
+    g.ans[g.i] = oi; haptic(8); if (!learn) sfx('select');
     if (learn) {
       const q = g.items[g.i].q, ok = oi === q.a;
       if (ok) { g.ok++; g.combo++; g.best = Math.max(g.best, g.combo); } else { g.bad++; g.combo = 0; }
       S.maxCombo = Math.max(S.maxCombo, g.combo);
       let gain = ok ? 10 : 0;
       if (g.qotd && !(S.qotd && S.qotd.date === today())) { S.qotd = { date: today(), ok }; if (ok) { gain += 20; setTimeout(() => toast('sparkle', 'var(--orange)', 'Günün sorusu: +20 XP'), 500); } }
-      g.xp += gain; record(q.id, ok, gain); beep(ok);
-      repaint(); const s = $app.querySelector('.verdict'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      g.xp += gain; record(q.id, ok, gain); beep(ok, g.combo); if (ok) flyXP(gain);
+      g.fresh = g.i; repaint(); g.fresh = -1; const s = $app.querySelector('.verdict'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' });
       flushBadge(400);
     } else repaint(true);
   }
@@ -438,6 +483,7 @@
     if (g.ok === g.items.length && g.items.length >= 10) S.perfect = 1;
     checkBadges(); save();
     g.view = 'result';
+    { const p = pct(g.ok, g.items.length); setTimeout(() => { if (p >= 70) { sfx('win'); haptic([12, 60, 12]); } else sfx('whoosh'); }, 250); }
     const v = $app.querySelector('.view'); v.className = 'view fade'; v.innerHTML = renderTestResult(); window.scrollTo(0, 0); animateRings(); flushBadge(900);
     if (pct(g.ok, g.items.length) >= 85 && g.items.length >= 5) setTimeout(confetti, 450);
   }
@@ -493,8 +539,8 @@
   }
   async function shareDuel(g) {
     const url = location.origin + location.pathname + `#/duel/${g.duel.seed.toString(36)}/${g.ok}/${encodeURIComponent(firstName() || 'Arkadaşın')}`;
-    const text = `Mektebi Hukuk'ta seni düelloya çağırıyorum! Ben 10 sorudan ${g.ok} yaptım, sen kaç yaparsın?`;
-    try { if (navigator.share) { await navigator.share({ title: 'Mektebi Hukuk düello', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const text = `Mekteb-i Hukuk'ta seni düelloya çağırıyorum! Ben 10 sorudan ${g.ok} yaptım, sen kaç yaparsın?`;
+    try { if (navigator.share) { await navigator.share({ title: 'Mekteb-i Hukuk düello', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text + ' ' + url); toast('check', 'var(--green)', 'Düello linki kopyalandı'); } catch (e) { sheet(`<h3>Düello linki</h3><div class="sub2" style="margin-bottom:10px">Linki kopyalayıp arkadaşına gönder.</div><textarea readonly style="min-height:90px">${esc(text + ' ' + url)}</textarea><button class="btn" data-x style="margin-top:12px">Tamam</button>`); }
   }
   function notesGroup() {
@@ -542,9 +588,15 @@
       if (!game) return stopTimer();
       const left = Math.max(0, Math.ceil((game.t1 - Date.now()) / 1000));
       const el = document.getElementById('tm');
+      if (left !== game.lastLeft && left > 0) {
+        game.lastLeft = left;
+        const lim = game.mode === 'test' ? 60 : 1e9, urgent = left <= 10;
+        if (S.settings.tick && left <= lim) { sfx('tick', left % 2 === 0, urgent); if (urgent) haptic(4); }
+        if (el && urgent) { el.classList.remove('tk'); void el.offsetWidth; el.classList.add('tk'); }
+      }
       if (el) { const sp = el.querySelector('span') || el; sp.textContent = fmt(left); el.classList.toggle('low', left <= (game.mode === 'test' ? 60 : 10)); }
       if (game.mode === 'blitz') { const p = document.querySelector('.gtop .prog i'); if (p) p.style.width = pct(game.t1 - Date.now(), 60000) + '%'; }
-      if (left <= 0) { stopTimer(); if (game.mode === 'test') { toast('timer', 'var(--red)', 'Süre doldu'); testFinish(); } else finish(); }
+      if (left <= 0) { stopTimer(); sfx('timeup'); haptic([40, 60, 40]); if (game.mode === 'test') { toast('timer', 'var(--red)', 'Süre doldu'); testFinish(); } else finish(); }
     }, 250);
   }
   function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
@@ -578,7 +630,7 @@
       body = `${meta}<div class="qtext ${q.c ? 'case' : ''}">${stem}</div><div class="opts">` + it.order.map((oi, k) => {
         let cls = ''; if (g.answered) cls = oi === q.a ? 'ok' : oi === g.pick ? 'bad' : 'dim';
         const mark = cls === 'ok' ? I('check') : cls === 'bad' ? I('x') : L[k];
-        return `<button class="opt ${cls}" data-act="pick" data-o="${oi}" ${g.answered ? 'disabled' : ''}><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></button>`;
+        return `<button class="opt ${cls}${g.answered && oi === g.pick ? ' pk' : ''}" data-act="pick" data-o="${oi}" ${g.answered ? 'disabled' : ''}><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></button>`;
       }).join('') + '</div>';
     }
     let sh = '';
@@ -604,7 +656,7 @@
     const gain = ok ? 10 + Math.min(10, Math.floor(g.combo / 3) * 2) : 0;
     g.xp += gain; record(it.id, ok, gain);
     g.log.push({ id: it.id, ok });
-    beep(ok); repaint();
+    beep(ok, g.combo); repaint(); if (ok) flyXP(gain);
     if (g.mode === 'blitz') setTimeout(() => { if (game === g && !g.done) { g.i++; g.answered = false; g.pick = undefined; if (g.i >= g.items.length) g.items = g.items.concat(shuffle(g.items).map(x => buildItem(x.q))); repaint(); } }, ok ? 320 : 850);
     else flushBadge(500);
   }
@@ -625,7 +677,7 @@
       const v = $app.querySelector('.view'); v.className = 'view fade'; v.innerHTML = renderResult();
       window.scrollTo(0, 0); animateRings(); flushBadge(900);
       const total = g.ok + g.bad;
-      if ((total >= 5 && pct(g.ok, total) >= 85) || (g.mode === 'blitz' && g.ok > g.prevBest && g.ok >= 5) || (g.mode === 'cards' && g.known >= 10)) setTimeout(confetti, 450);
+      if ((total >= 5 && pct(g.ok, total) >= 85) || (g.mode === 'blitz' && g.ok > g.prevBest && g.ok >= 5) || (g.mode === 'cards' && g.known >= 10)) { setTimeout(confetti, 450); setTimeout(() => sfx('win'), 380); }
     }
   }
 
@@ -681,6 +733,14 @@
   }
 
   /* ---------- arayüz parçaları ---------- */
+  function flyXP(n) {
+    if (!n) return;
+    requestAnimationFrame(() => {
+      const o = $app.querySelector('.verdict.ok') || $app.querySelector('.opt.ok.pk') || $app.querySelector('.tfbtns .btn.on'); if (!o) return;
+      const f = document.createElement('span'); f.className = 'xpfly'; f.textContent = '+' + n + ' XP';
+      o.appendChild(f); setTimeout(() => f.remove(), 1300);
+    });
+  }
   let toastEl = null, toastT = 0;
   function toast(icon, color, msg) {
     if (toastEl) toastEl.remove();
@@ -697,7 +757,7 @@
   }
   function sheet(html) {
     const m = document.createElement('div'); m.className = 'scrim sheetwrap';
-    m.innerHTML = `<div class="isheet"><div class="grab"></div>${html}</div>`;
+    m.innerHTML = `<div class="isheet"><div class="grab"></div>${html}</div>`; sfx('whoosh');
     const close = () => { m.classList.add('out'); setTimeout(() => m.remove(), 250); };
     m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-x]')) { const act = e.target.closest('[data-act]'); if (!act) e.stopPropagation(); close(); } else if (e.target.closest('[data-act]')) close(); });
     document.body.appendChild(m);
@@ -719,14 +779,14 @@
   /* ---------- açılış + tanıtım ---------- */
   function splash(done) {
     const s = document.createElement('div'); s.className = 'splash';
-    s.innerHTML = '<div class="sp-in"><img src="icons/logo.png" alt="Mektebi Hukuk"><div class="sp-word">Mektebi Hukuk</div><div class="sp-tag">Hukuk vize defteri</div></div>'; document.body.appendChild(s);
+    s.innerHTML = '<div class="sp-in"><img src="icons/logo.png" alt="Mekteb-i Hukuk"><div class="sp-word">Mekteb-i Hukuk</div><div class="sp-tag">Hukuk vize defteri</div></div>'; document.body.appendChild(s);
     setTimeout(() => { s.classList.add('out'); done && done(); setTimeout(() => s.remove(), 500); }, 950);
   }
   function onboarding() {
     const o = document.createElement('div'); o.className = 'ob';
     const mock = (x, y, r, z, g) => `<div class="mock" style="transform:translate(calc(-50% + ${x}px),${y}px) rotate(${r}deg);z-index:${z}"><div class="l" style="width:40%"></div><div class="l" style="width:85%;height:12px;background:var(--label3)"></div><div class="o ${g === 0 ? 'g' : ''}"><i></i></div><div class="o ${g === 1 ? 'g' : ''}"><i></i></div><div class="o"><i></i></div></div>`;
     o.innerHTML = `<button class="skip" data-ob="skip">Atla</button><div class="pages">
-      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Mektebi Hukuk'a<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
+      <section class="pg"><div class="wordmark"><img class="appicon" src="icons/logo.png" alt=""></div><h1>Mekteb-i Hukuk'a<br>hoş geldin</h1><p class="lead">Vize notların artık bir test kitabı. Çöz, her şıkkın açıklamasını oku, konuları gerçekten öğren.</p>${standalone() ? '' : '<button class="btn plain" data-ob="install" style="margin-top:14px">Uygulamayı telefona yükle</button>'}</section>
       <section class="pg"><h1 style="margin-top:0">Sınav gibi<br>çalış</h1><div class="flist">
         <div class="fi">${sq('doc', 'var(--blue)')}<div><b>Profesyonel testler</b><span>Öğrenme ya da sınav modu, soru haritası, işaretleme ve süre.</span></div></div>
         <div class="fi">${sq('bulb', 'var(--orange)')}<div><b>Şık şık çözüm</b><span>Her şıkkın neden doğru ya da yanlış olduğu ve sınav ipucu.</span></div></div>
@@ -766,11 +826,13 @@
     const d = e.target.closest('[data-exam]');
     if (d) { if (d.value) S.exams[d.dataset.exam] = d.value; else delete S.exams[d.dataset.exam]; save(); toast('calendar', 'var(--blue)', 'Vize tarihi kaydedildi'); }
   });
+  const NOTAP = new Set(['tpick', 'pick', 'tf', 'card', 'flip', 'toggle']);
   document.addEventListener('click', e => {
     const goEl = e.target.closest('[data-go]');
-    if (goEl) { haptic(6); go(goEl.dataset.go); return; }
+    if (goEl) { haptic(6); sfx('tap'); go(goEl.dataset.go); return; }
     const el = e.target.closest('[data-act]'); if (!el) return;
     const a = el.dataset.act, g = game, tp = S.testPref;
+    if (!NOTAP.has(a)) sfx('tap');
     const refreshSetup = () => { const v = $app.querySelector('.view'); const y = scrollY; const cx = [...document.querySelectorAll('.chips')].map(c => c.scrollLeft); v.className = 'view none'; v.innerHTML = renderTestSetup(); document.querySelectorAll('.chips').forEach((c, i) => c.scrollLeft = cx[i] || 0); scrollTo(0, y); onScroll(); haptic(6); };
     switch (a) {
       /* test kurulumu */
@@ -815,7 +877,7 @@
         break;
       case 'quitdone': { const c = g && g.cid; game = null; go(c ? '#/c/' + c : '#/'); break; }
       case 'again': { const m = g.mode, c = g.cid; game = null; lastDepth = 1; startGame(m, c); break; }
-      case 'flip': g.flip = !g.flip; haptic(6); repaint(); break;
+      case 'flip': g.flip = !g.flip; haptic(6); sfx('flip'); repaint(); break;
       case 'card': {
         const k = g.cards.shift();
         if (el.dataset.v === '1') { g.known++; S.cards[k.id] = (S.cards[k.id] || 0) + 1; S.xp += 3; g.xp += 3; beep(true); }
@@ -827,7 +889,7 @@
       case 'chk': g.st.chk[+el.dataset.i] = !g.st.chk[+el.dataset.i]; haptic(6); repaint(true); break;
       case 'opennext': { const o = g.qs[g.oi], n = g.st.chk.filter(Boolean).length; S.open[o.id] = pct(n, o.p.length); g.xp += n * 4; S.xp += n * 4; save(); g.oi++; g.st = { show: false, chk: [] }; repaint(); scrollTo(0, 0); break; }
       /* profil */
-      case 'toggle': S.settings[el.dataset.k] = !S.settings[el.dataset.k]; save(); el.classList.toggle('on'); haptic(8); break;
+      case 'toggle': S.settings[el.dataset.k] = !S.settings[el.dataset.k]; save(); el.classList.toggle('on'); haptic(8); sfx('toggle'); break;
       case 'theme': case 'style': case 'fs': S.settings[a] = el.dataset.k; save(); applyTheme(); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); haptic(6); break;
       case 'goal': S.goal = +el.dataset.k; save(); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); haptic(6); break;
       case 'savename': { S.name = document.getElementById('nm').value.trim().slice(0, 30); save(); if (document.activeElement) document.activeElement.blur(); render(); toast('check', 'var(--green)', 'Kaydedildi'); break; }
