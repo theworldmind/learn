@@ -19,12 +19,12 @@
   /* ---------- depolama ---------- */
   const dstr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const today = () => dstr(new Date());
-  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, vib: true, theme: 'auto', style: 'paper', fs: 'm' } });
+  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, vib: true, theme: 'auto', style: 'paper', fs: 'm' } });
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
   S.settings = Object.assign(defaults().settings, S.settings || {});
   S.testPref = Object.assign(defaults().testPref, S.testPref || {});
-  ['hist', 'exams'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
+  ['hist', 'exams', 'notes'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
   if (S.daily.date !== today()) { S.daily = { date: today(), n: 0 }; save(); }
 
@@ -51,7 +51,8 @@
   const initial = () => (S.name || 'L').trim().charAt(0).toLocaleUpperCase('tr');
   const firstName = () => (S.name || '').trim().split(/\s+/)[0];
   const sq = (icon, color, cls = '') => `<span class="sq ${cls}" style="background:${color}">${I(icon)}</span>`;
-  const RANK = l => l >= 12 ? 'Yargıtay Üyesi' : l >= 9 ? 'Hâkim' : l >= 6 ? 'Avukat' : l >= 3 ? 'Stajyer Avukat' : 'Hukuk Öğrencisi';
+  const RANKS = [[12, 'Şeyhülislam'], [9, 'Kazasker'], [7, 'Kadı'], [5, 'Naib'], [3, 'Kâtip'], [1, 'Talebe']];
+  const RANK = l => RANKS.find(r => l >= r[0])[1];
 
   function ring(p, size, stroke, grad, inner) {
     const r = 50 - stroke / 2 - 1, C = 2 * Math.PI * r, id = 'g' + Math.random().toString(36).slice(2, 7);
@@ -79,6 +80,7 @@
 
   /* ---------- ilerleme ---------- */
   function record(id, ok, xpGain) {
+    const lv0 = level(S.xp).l;
     const p = S.perQ[id] || (S.perQ[id] = { s: 0, n: 0, c: 0 });
     p.n++; if (ok) { p.c++; p.s++; } else p.s = 0;
     S.answered++; if (ok) S.correct++;
@@ -91,6 +93,8 @@
     S.hist[t] = (S.hist[t] || 0) + 1;
     if (before < S.goal && S.daily.n >= S.goal) setTimeout(() => { toast('target', 'var(--green)', 'Günlük hedef tamam!'); confetti(); }, 400);
     if (S.streak.last !== t) { const y = new Date(); y.setDate(y.getDate() - 1); S.streak.days = S.streak.last === dstr(y) ? S.streak.days + 1 : 1; S.streak.last = t; }
+    const lv1 = level(S.xp).l;
+    if (lv1 > lv0) setTimeout(() => toast('crown', 'var(--yellow)', RANK(lv1) !== RANK(lv0) ? 'Yeni unvan: ' + RANK(lv1) : 'Seviye ' + lv1), 700);
     checkBadges(); save();
   }
   const courseItems = cid => D.mcq.filter(q => !cid || q.d === cid);
@@ -120,7 +124,7 @@
 
   /* ---------- yönlendirme ---------- */
   let game = null, lastDepth = 0, lastTab = 'home';
-  const depthOf = h => h === '#/play' ? 3 : h === '#/test' ? 2 : h.startsWith('#/c/') ? 1 : 0;
+  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel')) ? 2 : h.startsWith('#/c/') ? 1 : 0;
   function go(h) { if (location.hash === h || (!location.hash && h === '#/')) render(); else location.hash = h; }
   window.addEventListener('hashchange', () => { if (game && location.hash !== '#/play') { stopTimer(); game = null; } render(); });
 
@@ -137,6 +141,7 @@
       $tab.classList.remove('hide');
       if (parts[0] === 'c' && COURSE[parts[1]]) html = renderCourse(parts[1]);
       else if (parts[0] === 'test') { html = renderTestSetup(); tab = null; }
+      else if (parts[0] === 'duel') { html = renderDuelIntro(parts); tab = null; }
       else if (parts[0] === 'review') { tab = 'review'; html = renderReview(); }
       else if (parts[0] === 'stats') { tab = 'stats'; html = renderStats(); }
       else if (parts[0] === 'profile') { tab = 'profile'; html = renderProfile(); }
@@ -212,9 +217,11 @@
       const l = courseItems(c.id), m = mastery(l);
       return `<button class="cell ic lgi" data-go="#/c/${c.id}">${sq(c.i, c.c, 'lg')}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">%${m} hâkimiyet · ${l.length} soru</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</button>`;
     }).join('');
-    const tiles = [['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
-      .map(([m, i, c, t, s]) => `<button class="tile press" data-act="start" data-mode="${m}" data-c="">${sq(i, c, 'lg')}<div><b>${t}</b><span>${s}</span></div></button>`).join('');
-    return nav('Bugün', '', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
+    const qd = qotdItem(), qdone = S.qotd && S.qotd.date === today();
+    const qcard = qd ? `<div><div class="gh">Günün sorusu</div><button class="card qotd press" data-act="${qdone ? 'qotdrev' : 'qotd'}">${sq('sparkle', 'var(--orange)')}<div style="flex:1;min-width:0"><div class="t">${qdone ? (S.qotd.ok ? 'Bugünü kazandın' : 'Bugünün sorusu çözüldü') : 'Olay sorusu · +20 XP'}</div><div class="s">${qdone ? 'Yarın yeni bir olay seni bekliyor. Çözümü tekrar görmek için dokun.' : esc(qd.q.slice(0, 110)) + '…'}</div></div>${qdone ? I('check', 'chev') : I('chevR', 'chev')}</button></div>` : '';
+    const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
+      .map(([m, i, c, t, s]) => `<button class="tile press" data-act="${m === 'duel' ? 'newduel' : 'start'}" data-mode="${m}" data-c="">${sq(i, c, 'lg')}<div><b>${t}</b><span>${s}</span></div></button>`).join('');
+    return nav('Bugün', '<div class="wm">Kanuni</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
       ${ins}${count}
@@ -228,7 +235,7 @@
           <div class="kv"><div><b style="color:var(--orange)">${S.streak.days}</b>gün seri</div><div><b>${lv.l}</b>seviye</div><div><b>${S.xp}</b>XP</div></div>
         </div>
       </div>
-      ${lastCard}
+      ${qcard}${lastCard}
       <div><div class="gh big">Dersler</div><div class="group">${courses}</div></div>
       <div><div class="gh big">Hızlı oyunlar</div><div class="hscroll">${tiles}</div></div>
     </div>`;
@@ -291,11 +298,12 @@
   function renderReview() {
     const ids = Object.keys(S.wrong).filter(id => ITEMS[id]);
     const head = nav('Tekrar') + '<div class="large">Tekrar</div><div class="subhead">Yanlış yaptığın sorular burada toplanır.</div>';
-    if (!ids.length) return head + `<div class="card empty rise">${sq('check', 'var(--green)')}<h3>Her şey yolunda</h3><p>Tekrar listen boş. Yanlış yaptığın sorular buraya gelir; art arda 2 kez doğru cevaplayınca listeden çıkar.</p></div>`;
+    if (!ids.length) return head + notesGroup() + `<div class="card empty rise">${sq('check', 'var(--green)')}<h3>Her şey yolunda</h3><p>Tekrar listen boş. Yanlış yaptığın sorular buraya gelir; art arda 2 kez doğru cevaplayınca listeden çıkar.</p></div>`;
     const by = {}; ids.forEach(id => { const d = ITEMS[id].d; by[d] = (by[d] || 0) + 1; });
     const mcqN = ids.filter(id => ITEMS[id].type === 'mcq').length;
     return head + `<div class="rise">
       <div class="card" style="display:flex;gap:16px;align-items:center">${ring(100, 72, 12, ['#e0a24f', '#b0373a'], `<div><b style="font-size:20px">${ids.length}</b></div>`)}<div style="flex:1;min-width:0"><div style="font-weight:600">${ids.length} soru bekliyor</div><div class="sub2" style="margin:2px 0 12px">Her biri art arda 2 doğruyla listeden çıkar.</div><button class="btn" style="height:44px;font-size:16px" data-act="wrongtest" data-c="" ${mcqN ? '' : 'disabled'}>${I('doc')} Yanlışlardan test</button></div></div>
+      ${notesGroup()}
       <div><div class="gh">Derslere göre</div><div class="group">${D.courses.filter(c => by[c.id]).map(c => `<button class="cell ic" data-act="wrongtest" data-c="${c.id}">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div></div><div class="v">${by[c.id]}</div>${I('chevR', 'chev')}</button>`).join('')}</div></div>
     </div>`;
   }
@@ -355,13 +363,13 @@
     let pool = opts && opts.ids ? opts.ids.map(id => ITEMS[id]).filter(q => q && q.type === 'mcq') : poolFor(tp);
     if (!pool.length) { toast('info', 'var(--blue)', 'Bu seçimde soru yok'); return; }
     const n = Math.min(tp.n || 20, pool.length);
-    let items = opts && opts.ids ? shuffle(pool) : tp.pick === 'random' ? shuffle(pool).slice(0, n) : pickWeighted(pool, n);
+    let items = opts && opts.ids ? (opts.keep ? pool : shuffle(pool)) : tp.pick === 'random' ? shuffle(pool).slice(0, n) : pickWeighted(pool, n);
     items = items.slice(0, n).map(buildItem);
-    game = { mode: 'test', tmode: tp.mode || 'learn', cid: tp.cid || '', topic: tp.t || '', items, i: 0, ans: {}, flags: {}, ok: 0, bad: 0, xp: 0, combo: 0, best: 0, t0: Date.now(), log: [] };
+    game = { mode: 'test', duel: opts && opts.duel, qotd: opts && opts.qotd, tmode: tp.mode || 'learn', cid: tp.cid || '', topic: tp.t || '', items, i: 0, ans: {}, flags: {}, ok: 0, bad: 0, xp: 0, combo: 0, best: 0, t0: Date.now(), log: [] };
     if (game.tmode === 'exam') { game.time = Math.round(n * 90); startTimer(); }
     haptic(8); go('#/play');
   }
-  function testTitle(g) { return (g.cid ? COURSE[g.cid].name : 'Karma test') + (g.topic ? ' · ' + g.topic : ''); }
+  function testTitle(g) { if (g.duel) return 'Düello'; if (g.qotd) return 'Günün sorusu'; return (g.cid ? COURSE[g.cid].name : 'Karma test') + (g.topic ? ' · ' + g.topic : ''); }
   function renderTest() {
     const g = game, it = g.items[g.i], q = it.q, c = COURSE[q.d];
     const learn = g.tmode === 'learn', review = !!g.done;
@@ -390,6 +398,8 @@
         return `<div class="opt ${cls}"><div class="row1"><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></div>${lab ? `<div class="badge2">${lab}</div>` : ''}${x ? `<div class="xp">${esc(x)}</div>` : ''}</div>`;
       }).join('') + '</div>';
       if (q.tip) body += `<div class="tip"><b>${I('bulb')} Sınav ipucu</b>${esc(q.tip)}</div>`;
+      const nt = S.notes[q.id];
+      body += nt ? `<div class="note"><b>${I('pencil')} Notum</b>${esc(nt)}<button class="pillbtn" data-act="note" data-id="${q.id}" style="margin-top:8px">Düzenle</button></div>` : `<div style="margin-top:12px"><button class="pillbtn" data-act="note" data-id="${q.id}">${I('pencil')} Bu soruya not ekle</button></div>`;
     }
     const isLast = g.i === g.items.length - 1;
     let nextBtn;
@@ -408,7 +418,9 @@
       const q = g.items[g.i].q, ok = oi === q.a;
       if (ok) { g.ok++; g.combo++; g.best = Math.max(g.best, g.combo); } else { g.bad++; g.combo = 0; }
       S.maxCombo = Math.max(S.maxCombo, g.combo);
-      const gain = ok ? 10 : 0; g.xp += gain; record(q.id, ok, gain); beep(ok);
+      let gain = ok ? 10 : 0;
+      if (g.qotd && !(S.qotd && S.qotd.date === today())) { S.qotd = { date: today(), ok }; if (ok) { gain += 20; setTimeout(() => toast('sparkle', 'var(--orange)', 'Günün sorusu: +20 XP'), 500); } }
+      g.xp += gain; record(q.id, ok, gain); beep(ok);
       repaint(); const s = $app.querySelector('.verdict'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' });
       flushBadge(400);
     } else repaint(true);
@@ -443,7 +455,8 @@
       <div>${ring(p, 170, 13, grad, `<div><b>%${p}</b><small>${g.ok}/${n} doğru</small></div>`)}</div>
       <div><h2>${title}</h2><div class="sub">${weak.length ? 'Çalışman gereken: ' + esc(weak.join(', ')) : 'Bütün konularda başarılısın.'}</div></div>
       <div class="stats3" style="grid-template-columns:repeat(4,1fr)"><div><b style="color:var(--green)">${g.ok}</b><span>Doğru</span></div><div><b style="color:var(--red)">${g.bad}</b><span>Yanlış</span></div><div><b style="color:var(--label2)">${g.empty}</b><span>Boş</span></div><div><b>${mm}:${String(ss).padStart(2, '0')}</b><span>Süre</span></div></div>
-      <div style="display:flex;flex-direction:column;gap:10px"><button class="btn" data-act="rev" data-i="0">${I('eye')} Çözümleri incele</button>${wrongN ? `<button class="btn gray" data-act="retrytest">${I('repeat')} Yanlış ve boşlardan yeni test (${wrongN})</button>` : ''}<button class="btn plain" data-act="quitdone">Bitti</button></div>
+      ${g.duel ? duelCard(g) : ''}
+      <div style="display:flex;flex-direction:column;gap:10px">${g.duel ? `<button class="btn" data-act="shareduel">${I('share')} ${g.duel.opp ? 'Sonucu paylaş' : 'Arkadaşına meydan oku'}</button>` : ''}<button class="btn${g.duel ? ' gray' : ''}" data-act="rev" data-i="0">${I('eye')} Çözümleri incele</button>${wrongN ? `<button class="btn gray" data-act="retrytest">${I('repeat')} Yanlış ve boşlardan yeni test (${wrongN})</button>` : ''}<button class="btn plain" data-act="quitdone">Bitti</button></div>
       <div style="text-align:left"><div class="gh">Konu analizi</div><div class="group tbars">${tb}</div>
       <div class="gh">Sorular</div><div class="group rlist">${list}</div></div>
     </div>`;
@@ -454,6 +467,43 @@
     const leg = (review || learn) ? `<span><i style="background:var(--green)"></i>Doğru</span><span><i style="background:var(--red)"></i>Yanlış</span>` : `<span><i style="background:var(--blue)"></i>Cevaplı</span>`;
     const left = g.items.length - Object.keys(g.ans).length;
     sheet(`<h3>Soru haritası</h3><div class="sub2" style="margin-bottom:14px">${review ? 'Bir soruya dokunup çözümünü aç.' : left ? left + ' soru boş' : 'Bütün soruları cevapladın.'}</div><div class="legend">${leg}<span><i style="background:var(--fill)"></i>Boş</span><span><i style="background:var(--orange);border-radius:50%"></i>İşaretli</span></div><div class="mapgrid">${cells}</div>${review ? '<button class="btn gray" data-x>Kapat</button>' : '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn gray" data-x>Kapat</button><button class="btn green" data-act="tfinish" data-x>Testi bitir</button></div>'}`);
+  }
+
+  /* ---------- günün sorusu, düello, notlar ---------- */
+  const hashStr = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  function qotdItem() { const pool = D.mcq.filter(q => q.c); return pool.length ? pool[hashStr(today()) % pool.length] : null; }
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function duelIds(seed) { const r = mulberry(seed), all = D.mcq.map(q => q.id), out = []; while (out.length < 10 && out.length < all.length) { const id = all[Math.floor(r() * all.length)]; if (!out.includes(id)) out.push(id); } return out; }
+  function startDuel(seed, opp) { startTest({ ids: duelIds(seed), keep: true, cid: '', n: 10, mode: 'exam', duel: { seed, opp } }); }
+  function renderDuelIntro(parts) {
+    const seed = parseInt(parts[1], 36) || 0, sc = parseInt(parts[2], 10), nm = decodeURIComponent(parts[3] || '').slice(0, 30) || 'Arkadaşın';
+    return nav('Düello', `<button class="nbtn" data-go="#/">${I('chevL')}Bugün</button>`) + `<div class="rise" style="text-align:center;padding-top:20px">
+      <div class="duelvs"><div class="avatar xl">${esc(nm.charAt(0).toLocaleUpperCase('tr'))}</div><span class="vs">VS</span><div class="avatar xl" style="background:var(--fill);color:var(--label2)">${esc(initial())}</div></div>
+      <div class="large" style="font-size:30px;margin-top:18px">${esc(nm)} seni düelloya çağırdı</div>
+      <div class="subhead" style="margin-top:8px">Aynı 10 soru · sınav modu · 15 dakika. ${esc(nm)}'in skoru test bitince açılacak.</div>
+      <div style="max-width:420px;margin:24px auto 0"><button class="btn" data-act="acceptduel" data-seed="${seed}" data-sc="${isNaN(sc) ? '' : sc}" data-nm="${esc(nm)}">${I('target')} Meydan okumayı kabul et</button></div>
+    </div>`;
+  }
+  function duelCard(g) {
+    const o = g.duel.opp;
+    if (!o) return `<div class="card duelres"><div class="sub2">Aynı 10 soruyu arkadaşına gönder; o da çözsün, skorlarınızı karşılaştırın.</div></div>`;
+    const me = g.ok, him = +o.score, res = me > him ? 'Kazandın!' : me < him ? esc(o.name) + ' kazandı' : 'Berabere';
+    return `<div class="card duelres"><div class="duelrow"><div><div class="avatar">${esc(initial())}</div><b>${me}</b><span>Sen</span></div><div class="vs">VS</div><div><div class="avatar" style="background:var(--fill);color:var(--label)">${esc(o.name.charAt(0).toLocaleUpperCase('tr'))}</div><b>${isNaN(him) ? '?' : him}</b><span>${esc(o.name)}</span></div></div><div style="font-weight:700;font-size:18px;margin-top:10px;font-family:var(--serif)">${res}</div></div>`;
+  }
+  async function shareDuel(g) {
+    const url = location.origin + location.pathname + `#/duel/${g.duel.seed.toString(36)}/${g.ok}/${encodeURIComponent(firstName() || 'Arkadaşın')}`;
+    const text = `Kanuni'de seni düelloya çağırıyorum! Ben 10 sorudan ${g.ok} yaptım, sen kaç yaparsın?`;
+    try { if (navigator.share) { await navigator.share({ title: 'Kanuni düello', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text + ' ' + url); toast('check', 'var(--green)', 'Düello linki kopyalandı'); } catch (e) { sheet(`<h3>Düello linki</h3><div class="sub2" style="margin-bottom:10px">Linki kopyalayıp arkadaşına gönder.</div><textarea readonly style="min-height:90px">${esc(text + ' ' + url)}</textarea><button class="btn" data-x style="margin-top:12px">Tamam</button>`); }
+  }
+  function notesGroup() {
+    const ids = Object.keys(S.notes).filter(id => ITEMS[id] && S.notes[id]);
+    if (!ids.length) return '';
+    return `<div><div class="gh">Notlarım</div><div class="group"><button class="cell ic" data-act="notetest">${sq('pencil', 'var(--purple)')}<div class="body"><div class="t">Not aldığın sorulardan test</div><div class="s">${ids.length} soru</div></div>${I('chevR', 'chev')}</button></div></div>`;
+  }
+  function noteSheet(id) {
+    sheet(`<h3>Notum</h3><div class="sub2" style="margin-bottom:10px">Bu soruya kendine bir not yaz. Tekrar ederken görürsün.</div><textarea id="notetx" placeholder="Örn. Hoca bunu derste özellikle vurguladı…" style="min-height:120px">${esc(S.notes[id] || '')}</textarea><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="btn gray" data-x>Vazgeç</button><button class="btn" data-act="savenote" data-id="${id}">Kaydet</button></div>`);
+    setTimeout(() => { const t = document.getElementById('notetx'); if (t) t.focus(); }, 350);
   }
 
   /* ---------- oyunlar ---------- */
@@ -668,7 +718,7 @@
   /* ---------- açılış + tanıtım ---------- */
   function splash(done) {
     const s = document.createElement('div'); s.className = 'splash';
-    s.innerHTML = '<img src="icons/logo.png" alt="Kanuni">'; document.body.appendChild(s);
+    s.innerHTML = '<div class="sp-in"><img src="icons/logo.png" alt="Kanuni"><div class="sp-word">Kanuni</div><div class="sp-tag">Hukuk vize defteri</div></div>'; document.body.appendChild(s);
     setTimeout(() => { s.classList.add('out'); done && done(); setTimeout(() => s.remove(), 500); }, 950);
   }
   function onboarding() {
@@ -705,7 +755,7 @@
       const k = idx(); if (k < 3) return goTo(k + 1);
       S.name = (o.querySelector('#obn').value || '').trim().slice(0, 30); S.onboarded = true; save();
       o.style.transition = 'opacity .35s,transform .45s var(--ease)'; o.style.opacity = 0; o.style.transform = 'scale(1.04)';
-      setTimeout(() => { o.remove(); lastDepth = 0; location.hash = '#/'; render(); if (S.name) toast('sparkle', 'var(--blue)', 'Hoş geldin, ' + firstName() + '!'); }, 380);
+      setTimeout(() => { o.remove(); lastDepth = 0; if (!(location.hash || '').startsWith('#/duel')) location.hash = '#/'; render(); if (S.name) toast('sparkle', 'var(--blue)', 'Hoş geldin, ' + firstName() + '!'); }, 380);
     });
     o.querySelector('#obn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
   }
@@ -724,6 +774,13 @@
     switch (a) {
       /* test kurulumu */
       case 'quicktest': startTest(); break;
+      case 'qotd': case 'qotdrev': { const q = qotdItem(); if (q) startTest({ ids: [q.id], keep: true, cid: '', n: 1, mode: 'learn', qotd: true }); break; }
+      case 'newduel': startDuel(Math.floor(Math.random() * 2147483647), null); break;
+      case 'acceptduel': startDuel(+el.dataset.seed, { name: el.dataset.nm, score: el.dataset.sc }); break;
+      case 'shareduel': shareDuel(g); break;
+      case 'note': noteSheet(el.dataset.id); break;
+      case 'savenote': { const v = (document.getElementById('notetx') || {}).value || ''; if (v.trim()) S.notes[el.dataset.id] = v.trim().slice(0, 1000); else delete S.notes[el.dataset.id]; save(); toast('pencil', 'var(--purple)', v.trim() ? 'Not kaydedildi' : 'Not silindi'); setTimeout(() => { if (game && game.mode === 'test') repaint(true); }, 260); break; }
+      case 'notetest': { const ids = Object.keys(S.notes).filter(id => ITEMS[id] && S.notes[id]); if (ids.length) startTest({ ids, cid: '', n: ids.length, mode: 'learn' }); break; }
       case 'coursetest': S.testPref = Object.assign(tp, { cid: el.dataset.c, t: '', mode: el.dataset.mode, n: el.dataset.mode === 'exam' ? 20 : tp.n, pick: 'smart' }); save(); go('#/test'); break;
       case 'topictest': startTest({ cid: el.dataset.c, t: el.dataset.t, n: 10, mode: 'learn', pick: 'smart' }); break;
       case 'wrongtest': { const ids = Object.keys(S.wrong).filter(id => ITEMS[id] && ITEMS[id].type === 'mcq' && (!el.dataset.c || ITEMS[id].d === el.dataset.c)); if (!ids.length) { startGame('tf', el.dataset.c); break; } startTest({ ids, cid: el.dataset.c, n: Math.min(40, ids.length), mode: 'learn' }); break; }
