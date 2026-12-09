@@ -485,7 +485,7 @@
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
       </div><div class="gf">İlerlemen yalnızca bu cihazda saklanır. İçerik sürümü ${D.version}.</div></div>
-      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div style="font-weight:600;margin-top:6px">Mekteb-i Hukuk</div><div class="tiny">Vizelerde başarılar.</div></div>
+      <div class="center" style="margin:34px 0 10px"><img src="icons/logo.png" width="48" height="48" alt=""><div class="brandword" style="font-size:22px;color:var(--blue);margin-top:8px">Mekteb-i Hukuk</div><div class="tiny">Vizelerde başarılar.</div></div>
     </div>`;
   }
 
