@@ -369,7 +369,7 @@
     let body = '';
     if (tab === 'learn') {
       const lt = lessons.map(l => { const st = S.lessons[l.id]; return `<button class="cell ic lesson" data-act="lesson" data-id="${l.id}">${sq(st ? 'check' : 'cap', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${esc(l.title)}</div><div class="s">${l.steps.length} adım · ~${l.min || 6} dk${st ? ' · tamamlandı' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
-      const rest = topicsOf(cid).filter(t => !lessons.some(l => l.t === t));
+      const covered = new Set(lessons.flatMap(l => [l.t].concat(l.ts || []))); const rest = topicsOf(cid).filter(t => !covered.has(t));
       body = `<div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
         ${lt ? `<div><div class="gh">Dersler</div><div class="group">${lt}</div></div>` : ''}
         ${rest.length ? `<div><div class="gh">Hazırlanıyor · ${rest.length} konu</div><div class="group">${rest.map(t => `<div class="cell soon"><div class="body"><div class="t">${esc(t)}</div></div><span class="tiny">yakında</span></div>`).join('')}</div><div class="gf">Bu konuların etkileşimli dersleri sıradaki güncellemelerde gelecek. Şimdilik Test bölümünden çalışabilirsin.</div></div>` : ''}`;
