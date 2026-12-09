@@ -822,7 +822,7 @@
 
   /* ---------- etkileşimli ders ---------- */
   const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').split(/\n\n+/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
-  const stepDone = (k, st) => ['read', 'compare', 'hook'].includes(k) || !!(st && st.done);
+  const stepDone = (k, st) => ['read', 'compare', 'hook', 'dhondt'].includes(k) || !!(st && st.done);
   function renderLesson() {
     const g = game, L = g.L, step = L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {}), c = COURSE[L.d];
     const last = g.si === L.steps.length - 1, done = stepDone(step.k, st);
@@ -860,6 +860,16 @@
         }).join('') + (st.done ? `<div class="tip" style="margin-top:14px"><b>${I('scale')} Sonuç</b>${esc(step.result)}</div>` : '');
         break;
       }
+      case 'dhondt': {
+        if (!st.v) { st.v = step.votes.slice(); st.s = step.seats; st.b = step.baraj || 0; st.m = 'd'; }
+        b = `${h}<div class="sub2" style="margin-bottom:12px">${esc(step.q)}</div>
+          <div class="card dh"><div class="dhv">${step.parties.map((p, i) => `<label><span>${esc(p)}</span><input class="dhin" data-i="${i}" inputmode="numeric" value="${st.v[i]}"></label>`).join('')}</div>
+          <div class="dhrow"><span>Sandalye</span><input type="range" class="dhr" data-k="s" min="1" max="10" value="${st.s}"><b id="dhs">${st.s}</b></div>
+          <div class="dhrow"><span>Baraj</span><input type="range" class="dhr" data-k="b" min="0" max="25" value="${st.b}"><b id="dhb">%${st.b}</b></div>
+          <div class="seg" style="margin-top:10px"><button class="${st.m === 'd' ? 'on' : ''}" data-act="dhm" data-k="d">d'Hondt (1, 2, 3)</button><button class="${st.m === 's' ? 'on' : ''}" data-act="dhm" data-k="s">Sainte-Laguë (1, 3, 5)</button></div>
+          <div id="dhout">${dhOut(step, st)}</div></div>${step.note ? `<div class="tip" style="margin-top:12px"><b>${I('bulb')} Dene</b>${esc(step.note)}</div>` : ''}`;
+        break;
+      }
       case 'compare': b = `${h}<div class="cmp"><table><thead><tr>${step.cols.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${step.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; break;
       case 'hook': b = `${h}<div class="hooks">${step.items.map(x => `<div class="hk">${I('bulb')}<span>${md(x).replace(/^<p>|<\/p>$/g, '')}</span></div>`).join('')}</div>`; break;
       case 'check': {
@@ -874,6 +884,23 @@
     return gtop(pct(g.si + (done ? 1 : 0), L.steps.length), `<div class="st">${g.si + 1}/${L.steps.length}</div>`) + `<div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[L.d]}</span><span class="tag">${esc(L.title)}</span></div><div class="lesson-step fresh">${b}</div><div style="height:120px"></div>` + foot;
   }
   const L_ = i => 'ABCDE'[i];
+  function dhCalc(votes, seats, baraj, m) {
+    const tot = votes.reduce((a, b) => a + b, 0), ok = votes.map(v => tot > 0 && v * 100 >= baraj * tot && v > 0);
+    const div = k => m === 's' ? 2 * k + 1 : k + 1, got = votes.map(() => 0), wins = [];
+    for (let n = 0; n < seats; n++) { let bi = -1, bq = -1; votes.forEach((v, i) => { if (!ok[i]) return; const q = v / div(got[i]); if (q > bq) { bq = q; bi = i; } }); if (bi < 0) break; wins.push(bi + ':' + got[bi]); got[bi]++; }
+    return { ok, got, wins: new Set(wins), div, tot };
+  }
+  function dhOut(step, st) {
+    const r = dhCalc(st.v, st.s, st.b, st.m), cols = 5, fmt = x => Math.round(x).toLocaleString('tr-TR');
+    return `<div class="dht"><table><thead><tr><th></th>${[...Array(cols).keys()].map(k => `<th>÷${r.div(k)}</th>`).join('')}</tr></thead><tbody>${step.parties.map((p, i) => `<tr class="${r.ok[i] ? '' : 'out'}"><th>${esc(p)}</th>${[...Array(cols).keys()].map(k => `<td class="${r.wins.has(i + ':' + k) ? 'win' : ''}">${fmt(st.v[i] / r.div(k))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="dhres">${step.parties.map((p, i) => `<span class="${r.ok[i] ? '' : 'out'}"><b>${esc(p)}</b> ${r.got[i]}${r.ok[i] ? '' : ' · baraj altı'}</span>`).join('')}</div>`;
+  }
+  function dhUpdate() {
+    const g = game; if (!g || g.mode !== 'lesson') return; const step = g.L.steps[g.si], st = g.st[g.si];
+    const o = document.getElementById('dhout'); if (o) o.innerHTML = dhOut(step, st);
+    const a = document.getElementById('dhs'), b2 = document.getElementById('dhb'); if (a) a.textContent = st.s; if (b2) b2.textContent = '%' + st.b;
+    if (!st.done) { st.done = true; const nb = document.querySelector('[data-act=lnext]'); if (nb) nb.disabled = false; }
+  }
   function lessonAct(a, el) {
     const g = game, step = g.L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {});
     const firstTry = (arr, ok) => { if (!arr.length) { g.max++; if (ok) g.score++; } };
@@ -1054,7 +1081,15 @@
     const d = e.target.closest('[data-exam]');
     if (d) { if (d.value) S.exams[d.dataset.exam] = d.value; else delete S.exams[d.dataset.exam]; save(); toast('calendar', 'var(--blue)', 'Vize tarihi kaydedildi'); }
   });
-  document.addEventListener('input', e => { if (e.target.id === 'tlr' && game && game.mode === 'lesson') tlInput(+e.target.value); });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'tlr' && game && game.mode === 'lesson') tlInput(+e.target.value);
+    if (game && game.mode === 'lesson' && (e.target.classList.contains('dhin') || e.target.classList.contains('dhr'))) {
+      const st = game.st[game.si]; if (!st) return;
+      if (e.target.classList.contains('dhin')) st.v[+e.target.dataset.i] = Math.max(0, parseInt(String(e.target.value).replace(/\D/g, '')) || 0);
+      else { st[e.target.dataset.k] = +e.target.value; sfx('tick', true, false); }
+      dhUpdate();
+    }
+  });
   const NOTAP = new Set(['tpick', 'pick', 'tf', 'toggle', 'lpick', 'lsel', 'lbin', 'ltree', 'lcheck', 'fbw', 'fbcheck', 'chk']);
   document.addEventListener('click', e => {
     const goEl = e.target.closest('[data-go]');
@@ -1081,6 +1116,7 @@
       case 'lesson': startGame('lesson', null, null, el.dataset.id); break;
       case 'openunit': startGame('open', el.dataset.c, el.dataset.u); break;
       case 'srs': { const ids = dueIds(el.dataset.c || null); if (!ids.length) { toast('check', 'var(--green)', 'Bugün tekrar edecek soru kalmadı'); break; } startGame('mix', el.dataset.c || '', null, ids); break; }
+      case 'dhm': if (g && g.mode === 'lesson') { const st = g.st[g.si]; st.m = el.dataset.k; el.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === el)); sfx('select'); dhUpdate(); } break;
       case 'lpick': case 'lsel': case 'lbin': case 'ltree': case 'lcheck': case 'lnext': case 'lprev': if (g && g.mode === 'lesson') lessonAct(a, el); break;
       case 'fbw': if (!g || g.answered) return; { const it = g.items[g.i]; g.typed = el.dataset.w; g.bankOn = true; const r = fbCheck(g.typed, it.q.a); g.near = false; answer(r.ok); } break;
       case 'fbcheck': if (!g || g.answered) return; { const inp = document.getElementById('fbin'); const v = inp ? inp.value.trim() : ''; if (!v) { if (inp) { inp.focus(); inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); } return; } const it = g.items[g.i], r = fbCheck(v, it.q.a); g.typed = v; g.near = !!r.near; if (document.activeElement) document.activeElement.blur(); answer(r.ok); } break;

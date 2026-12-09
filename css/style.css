@@ -639,3 +639,20 @@ textarea.exam{min-height:260px;background-image:repeating-linear-gradient(transp
 .group .cell:nth-child(2) .pbar i{animation-delay:.06s}.group .cell:nth-child(3) .pbar i{animation-delay:.12s}.group .cell:nth-child(4) .pbar i{animation-delay:.18s}.group .cell:nth-child(5) .pbar i{animation-delay:.24s}.group .cell:nth-child(n+6) .pbar i{animation-delay:.3s}
 @keyframes barGrow{from{transform:scaleX(0)}}
 .gtop .bar i,.gtop .pbar i{transition:width .5s var(--ease)}
+.dh{padding:14px}
+.dhv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dhv label{display:flex;align-items:center;gap:8px;background:var(--fill2);border-radius:10px;padding:6px 10px;min-width:0}
+.dhv label span{font-weight:700;color:var(--blue);min-width:18px}
+.dhv input{flex:1;min-width:0;width:100%;border:0;background:transparent;font:inherit;font-size:17px;color:var(--label);outline:none;text-align:right}
+.dhrow{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px}
+.dhrow span{width:70px;color:var(--label2)}.dhrow input{flex:1;accent-color:var(--blue)}.dhrow b{width:44px;text-align:right}
+.dht{overflow-x:auto;margin-top:12px}
+.dht table{border-collapse:collapse;width:100%;font-size:14px}
+.dht th,.dht td{padding:6px 5px;text-align:right;border-bottom:.5px solid var(--sep)}
+.dht thead th{color:var(--label2);font-weight:600}
+.dht tbody th{text-align:left;color:var(--blue)}
+.dht td.win{background:var(--blue);color:#fff;font-weight:700;border-radius:6px}
+.dht tr.out{opacity:.4;text-decoration:line-through}
+.dhres{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.dhres span{background:var(--fill2);border-radius:10px;padding:6px 12px;font-size:15px}
+.dhres span b{color:var(--blue)}.dhres span.out{opacity:.5}
