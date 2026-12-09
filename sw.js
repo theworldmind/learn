@@ -1,8 +1,9 @@
 /* learn service worker: internetsiz çalışma */
-const CACHE = 'mektebi-v11';
+const CACHE = 'mektebi-v12';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/data.js', 'js/app.js', 'js/icons.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png', 'icons/logo.png'
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png', 'icons/logo.png',
+  'fonts/tnr-Regular.woff', 'fonts/tnr-Bold.woff', 'fonts/tnr-Italic.woff', 'fonts/tnr-BoldItalic.woff'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

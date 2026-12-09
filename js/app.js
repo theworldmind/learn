@@ -15,18 +15,42 @@
   const ITEMS = {};
   D.mcq.forEach(q => ITEMS[q.id] = Object.assign({ type: 'mcq' }, q));
   D.tf.forEach(q => ITEMS[q.id] = Object.assign({ type: 'tf' }, q));
+  (D.fb || []).forEach(q => ITEMS[q.id] = Object.assign({ type: 'fb' }, q));
+  D.fb = D.fb || []; D.lessons = D.lessons || [];
+  const LESSON = Object.fromEntries(D.lessons.map(l => [l.id, l]));
 
   /* ---------- depolama ---------- */
   const dstr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const today = () => dstr(new Date());
-  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, tick: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
+  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, openTxt: {}, lessons: {}, reports: {}, ctab: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, tick: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
   S.settings = Object.assign(defaults().settings, S.settings || {});
   S.testPref = Object.assign(defaults().testPref, S.testPref || {});
   if (!S.mig2) { S.settings.theme = 'light'; S.settings.style = 'paper'; S.mig2 = 1; }
   ['hist', 'exams', 'notes'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+  ['openTxt', 'lessons', 'reports', 'ctab'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
+  /* otomatik çift yedek: localStorage + IndexedDB + günlük ikinci kopya */
+  let idbP = null;
+  const idb = () => idbP || (idbP = new Promise(r => { try { const q = indexedDB.open('mektebi', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch (e) { r(null); } }));
+  const idbPut = v => idb().then(db => { if (!db) return; try { db.transaction('kv', 'readwrite').objectStore('kv').put(v, KEY); } catch (e) { } });
+  const idbGet = () => idb().then(db => db ? new Promise(r => { try { const q = db.transaction('kv').objectStore('kv').get(KEY); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); } catch (e) { r(null); } }) : null);
+  let idbT = 0;
+  const save = () => {
+    S.savedAt = Date.now(); const js = JSON.stringify(S);
+    try { localStorage.setItem(KEY, js); } catch (e) { }
+    try { const bk = localStorage.getItem(KEY + '.bak.d'); if (bk !== today()) { localStorage.setItem(KEY + '.bak', js); localStorage.setItem(KEY + '.bak.d', today()); } } catch (e) { }
+    clearTimeout(idbT); idbT = setTimeout(() => idbPut(js), 400);
+  };
+  function restoreFrom(js) { try { const o = JSON.parse(js); if (!o || typeof o !== 'object') return false; S = Object.assign(defaults(), o); S.settings = Object.assign(defaults().settings, S.settings || {}); S.testPref = Object.assign(defaults().testPref, S.testPref || {}); ['hist', 'exams', 'notes', 'openTxt', 'lessons', 'reports', 'ctab'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; }); return true; } catch (e) { return false; } }
+  // ana kopya bozuk/boşsa: önce IndexedDB, sonra günlük kopya
+  (function recover() {
+    const empty = () => !S.answered && !S.onboarded;
+    if (empty()) { try { const b = localStorage.getItem(KEY + '.bak'); if (b && restoreFrom(b) && !empty()) save(); } catch (e) { } }
+    idbGet().then(js => { if (!js) { if (!empty()) idbPut(JSON.stringify(S)); return; } try { const o = JSON.parse(js); if ((o.savedAt || 0) > (S.savedAt || 0) && (o.answered || 0) >= (S.answered || 0) && restoreFrom(js)) { save(); const ob = document.querySelector('.ob'); if (ob && S.onboarded) ob.remove(); applyTheme(); render(); } } catch (e) { } });
+  })();
+  let persistAsked = false;
+  function askPersist() { if (persistAsked) return; persistAsked = true; try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(v => { S.persisted = !!v; }); } catch (e) { } }
   if (S.daily.date !== today()) { S.daily = { date: today(), n: 0 }; save(); }
 
   /* ---------- tema ---------- */
@@ -122,11 +146,21 @@
   function beep(ok, combo) { haptic(ok ? 12 : [30, 50, 30]); sfx(ok ? 'ok' : 'bad', combo); }
   ['touchstart', 'pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (S.settings.sound) try { ac(); } catch (e) { } }, { passive: true, capture: true }));
 
+  /* ---------- aralıklı tekrar ---------- */
+  const INT = [1, 1, 3, 7, 21, 60];
+  const addDays = (ds, n) => { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return dstr(d); };
+  const ivl = p => INT[Math.min(p.s, INT.length - 1)];
+  const dueOf = p => p.d ? addDays(p.d, ivl(p)) : today();
+  const isDue = p => p && dueOf(p) <= today();
+  // hâkimiyet: doğru bilinen ve tekrar zamanı bir aralıktan fazla geçmemiş sorular (unutma göstergesi)
+  const held = p => p && p.s >= 1 && (!p.d || addDays(dueOf(p), ivl(p)) >= today());
+  const dueIds = cid => Object.keys(S.perQ).filter(id => ITEMS[id] && (!cid || ITEMS[id].d === cid) && isDue(S.perQ[id]));
+
   /* ---------- ilerleme ---------- */
   function record(id, ok, xpGain) {
     const lv0 = level(S.xp).l;
     const p = S.perQ[id] || (S.perQ[id] = { s: 0, n: 0, c: 0 });
-    p.n++; if (ok) { p.c++; p.s++; } else p.s = 0;
+    p.n++; if (ok) { p.c++; p.s++; } else p.s = 0; p.d = today(); askPersist();
     S.answered++; if (ok) S.correct++;
     if (!ok) S.wrong[id] = 0;
     else if (id in S.wrong) { S.wrong[id]++; if (S.wrong[id] >= 2) delete S.wrong[id]; }
@@ -138,11 +172,12 @@
     if (before < S.goal && S.daily.n >= S.goal) setTimeout(() => { toast('target', 'var(--green)', 'Günlük hedef tamam!'); confetti(); sfx('win'); }, 400);
     if (S.streak.last !== t) { const y = new Date(); y.setDate(y.getDate() - 1); S.streak.days = S.streak.last === dstr(y) ? S.streak.days + 1 : 1; S.streak.last = t; }
     const lv1 = level(S.xp).l;
-    if (lv1 > lv0) setTimeout(() => sfx('level'), 650); setTimeout(() => toast('crown', 'var(--yellow)', RANK(lv1) !== RANK(lv0) ? 'Yeni unvan: ' + RANK(lv1) : 'Seviye ' + lv1), 700);
+    if (lv1 > lv0) { setTimeout(() => sfx('level'), 650); setTimeout(() => toast('crown', 'var(--yellow)', RANK(lv1) !== RANK(lv0) ? 'Yeni unvan: ' + RANK(lv1) : 'Seviye ' + lv1), 700); }
     checkBadges(); save();
   }
   const courseItems = cid => D.mcq.filter(q => !cid || q.d === cid);
-  function mastery(list) { if (!list.length) return 0; let m = 0; list.forEach(q => { const p = S.perQ[q.id]; if (p && p.s >= 1) m++; }); return pct(m, list.length); }
+  const allItems = cid => D.mcq.concat(D.tf, D.fb).filter(q => !cid || q.d === cid);
+  function mastery(list) { if (!list.length) return 0; let m = 0; list.forEach(q => { if (held(S.perQ[q.id])) m++; }); return pct(m, list.length); }
   function pickWeighted(pool, n) {
     return pool.map(q => { const p = S.perQ[q.id]; const k = !p ? 3 : p.s === 0 ? 4 : p.s === 1 ? 1.5 : .6; return { q, k: Math.random() * k }; }).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.q);
   }
@@ -159,7 +194,7 @@
     { id: 'all', i: 'sparkle', c: 'var(--teal)', n: 'Tüm dersler', t: () => D.courses.every(c => D.mcq.some(q => q.d === c.id && S.perQ[q.id])) },
     { id: 'combo10', i: 'target', c: 'var(--pink)', n: '10\'lu seri', t: () => S.maxCombo >= 10 },
     { id: 'lvl5', i: 'cap', c: 'var(--purple)', n: 'Seviye 5', t: () => level(S.xp).l >= 5 },
-    { id: 'cards', i: 'cards', c: 'var(--teal)', n: '50 kart', t: () => Object.keys(S.cards).length >= 50 },
+    { id: 'lesson1', i: 'cap', c: 'var(--teal)', n: 'İlk ders', t: () => Object.keys(S.lessons).length >= 1 },
     { id: 'master', i: 'crown', c: 'var(--yellow)', n: 'Ders ustası', t: () => D.courses.some(c => mastery(courseItems(c.id)) >= 80) },
   ];
   let newBadge = null;
@@ -205,6 +240,22 @@
   function onScroll() { const n = document.querySelector('.nav'); if (n) n.classList.toggle('solid', window.scrollY > 34); }
   window.addEventListener('scroll', onScroll, { passive: true });
   const nav = (title, left = '', right = '') => `<div class="nav">${left}<div class="ttl">${esc(title)}</div><div class="sp"></div>${right}</div>`;
+
+  /* ---------- yedek dosyası ---------- */
+  async function exportBackup() {
+    const js = JSON.stringify({ app: 'mektebi', v: 1, at: new Date().toISOString(), S });
+    const name = `Mekteb-i-Hukuk-yedek-${today()}.json`;
+    S.lastExport = Date.now(); save();
+    try { const f = new File([js], name, { type: 'application/json' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Mekteb-i Hukuk yedeği' }); toast('check', 'var(--green)', 'Yedek hazır'); render(); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([js], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('check', 'var(--green)', 'Yedek dosyası indirildi'); render();
+  }
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'impf' || !e.target.files || !e.target.files[0]) return;
+    const r = new FileReader();
+    r.onload = () => { try { const o = JSON.parse(r.result); const st = o && o.app === 'mektebi' ? o.S : o; if (!st || typeof st !== 'object' || !('perQ' in st)) throw 0; alertBox('Yedek geri yüklensin mi?', `${(st.answered || 0).toLocaleString('tr-TR')} cevaplık ilerleme yüklenecek. Bu cihazdaki ilerlemenin yerine geçer.`, 'Yükle', () => { restoreFrom(JSON.stringify(st)); S.onboarded = true; save(); applyTheme(); render(); toast('check', 'var(--green)', 'Yedek geri yüklendi'); }); } catch (x) { toast('x', 'var(--red)', 'Bu dosya bir Mekteb-i Hukuk yedeği değil'); } };
+    r.readAsText(e.target.files[0]); e.target.value = '';
+  });
 
   /* ---------- kurulum (PWA) ---------- */
   let installEvt = null, evtWaiters = [];
@@ -258,19 +309,24 @@
     const last = S.lastTest && (!S.lastTest.cid || COURSE[S.lastTest.cid]) ? S.lastTest : null;
     const lastCard = last ? `<div><div class="gh">Son test</div><div class="group"><div class="cell ic">${sq('doc', last.cid ? COURSE[last.cid].c : 'var(--blue)')}<div class="body"><div class="t">${esc(last.cid ? COURSE[last.cid].name : 'Karma test')} · %${pct(last.ok, last.total)}</div><div class="s">${last.ok}/${last.total} doğru · ${last.mode === 'exam' ? 'Sınav modu' : 'Öğrenme modu'} · ${new Date(last.at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}</div></div>${last.wrongIds && last.wrongIds.length ? `<button class="pillbtn" data-act="retrywrong">Yanlışlar ${last.wrongIds.length}</button>` : ''}</div></div></div>` : '';
     const courses = D.courses.map(c => {
-      const l = courseItems(c.id), m = mastery(l);
+      const l = allItems(c.id), m = mastery(l);
       return `<button class="cell ic lgi" data-go="#/c/${c.id}">${sq(c.i, c.c, 'lg')}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">%${m} hâkimiyet · ${l.length} soru</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</button>`;
     }).join('');
     const bankN = D.mcq.length, unseen = D.mcq.filter(q => !S.perQ[q.id]).length;
     const bank = S.bankSeen !== bankN ? `<div class="card bank rise">${sq('sparkle', 'var(--blue)', 'lg')}<div class="body"><b>Soru bankası büyüdü</b><span>Toplam ${bankN.toLocaleString('tr-TR')} test sorusu · ${unseen.toLocaleString('tr-TR')} tanesini henüz görmedin</span><div class="row2"><button class="btn" data-act="newtest" data-c="" style="height:38px;font-size:15px">Yeni sorulardan test</button><button class="btn gray" data-act="bankok" style="height:38px;font-size:15px;width:auto;padding:0 16px">Tamam</button></div></div></div>` : '';
     const qd = qotdItem(), qdone = S.qotd && S.qotd.date === today();
     const qcard = qd ? `<div><div class="gh">Günün sorusu</div><button class="card qotd press" data-act="${qdone ? 'qotdrev' : 'qotd'}">${sq('sparkle', 'var(--orange)')}<div style="flex:1;min-width:0"><div class="t">${qdone ? (S.qotd.ok ? 'Bugünü kazandın' : 'Bugünün sorusu çözüldü') : 'Olay sorusu · +20 XP'}</div><div class="s">${qdone ? 'Yarın yeni bir olay seni bekliyor. Çözümü tekrar görmek için dokun.' : esc(qd.q.slice(0, 110)) + '…'}</div></div>${qdone ? I('check', 'chev') : I('chevR', 'chev')}</button></div>` : '';
-    const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['cards', 'cards', 'var(--teal)', 'Kartlar', D.cards.length + ' kavram'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade']]
+    const due = dueIds().length, wrongN = Object.keys(S.wrong).filter(id => ITEMS[id]).length;
+    const srsCard = due || wrongN ? `<div><div class="gh">Bugün tekrar</div><div class="group">${due ? `<button class="cell ic" data-act="srs" data-c="">${sq('repeat', 'var(--blue)')}<div class="body"><div class="t">Tekrar zamanı gelen ${due} soru</div><div class="s">Unutmadan hemen önce tekrar: kalıcı öğrenmenin en etkili yolu</div></div>${I('chevR', 'chev')}</button>` : ''}${wrongN ? `<button class="cell ic" data-act="wrongtest" data-c="">${sq('x', 'var(--red)')}<div class="body"><div class="t">Hata defteri · ${wrongN} soru</div><div class="s">Yanlış yaptıkların; 2 kez üst üste doğru yapınca çıkar</div></div>${I('chevR', 'chev')}</button>` : ''}</div></div>` : '';
+    const lessonNext = D.lessons.find(l => !S.lessons[l.id]);
+    const lcard = lessonNext ? `<button class="card qotd press" data-act="lesson" data-id="${lessonNext.id}">${sq('cap', COURSE[lessonNext.d].c)}<div style="flex:1;min-width:0"><div class="t">Etkileşimli ders · ${esc(SHORT[lessonNext.d])}</div><div class="s">${esc(lessonNext.title)} · ~${lessonNext.min || 6} dk</div></div>${I('chevR', 'chev')}</button>` : '';
+    const expCard = S.answered >= 30 && (!S.lastExport || Date.now() - S.lastExport > 7 * 864e5) && S.expSnooze !== today() ? `<div class="card bank rise">${sq('download', 'var(--green)', 'lg')}<div class="body"><b>Haftalık yedek</b><span>İlerlemen bu cihazda otomatik olarak iki kopya hâlinde saklanıyor. Telefon değişirse diye bir kopyasını da Dosyalar'a kaydet.</span><div class="row2"><button class="btn" data-act="export" style="height:38px;font-size:15px">Yedeği kaydet</button><button class="btn gray" data-act="snoozeexp" style="height:38px;font-size:15px;width:auto;padding:0 16px">Sonra</button></div></div></div>` : '';
+    const tiles = [['duel', 'target', 'var(--pink)', 'Düello', 'Arkadaşına meydan oku'], ['blitz', 'bolt', 'var(--orange)', '60 sn blitz', S.best['blitz:all'] ? 'Rekor ' + S.best['blitz:all'] : 'Süreye karşı'], ['survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canla dayan'], ['case', 'scale', 'var(--indigo)', 'Olay çöz', D.mcq.filter(q => q.c).length + ' pratik olay'], ['tf', 'tf', 'var(--green)', 'Doğru / Yanlış', D.tf.length + ' ifade'], ['fb', 'pencil', 'var(--teal)', 'Boşluk doldurma', D.fb.length + ' cümle']]
       .map(([m, i, c, t, s]) => `<button class="tile press" data-act="${m === 'duel' ? 'newduel' : 'start'}" data-mode="${m}" data-c="">${sq(i, c, 'lg')}<div><b>${t}</b><span>${s}</span></div></button>`).join('');
     return nav('Bugün', '<div class="wm">Mekteb-i Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
-      ${ins}${bank}${count}
+      ${ins}${srsCard}${count}${bank}${expCard}
       <div><button class="feature press" data-act="quicktest">${I('doc', 'glyph')}<div class="eyebrow">Test</div><h3>Teste başla</h3><p>${esc(tcourse)} · ${tp.n} soru · ${tp.mode === 'exam' ? 'sınav modu' : 'her sorudan sonra şık şık çözüm'}</p><span class="go">${I('play')} Başla</span></button>
         <div style="display:flex;justify-content:center;margin-top:6px"><button class="btn plain" data-go="#/test" style="height:38px;font-size:15px;width:auto">Testi ayarla</button></div></div>
       <div class="card hero" style="margin-top:6px">
@@ -281,39 +337,58 @@
           <div class="kv"><div><b style="color:var(--orange)">${S.streak.days}</b>gün seri</div><div><b>${lv.l}</b>seviye</div><div><b>${S.xp}</b>XP</div></div>
         </div>
       </div>
-      ${qcard}${lastCard}
+      ${lcard ? `<div><div class="gh">Öğren</div>${lcard}</div>` : ''}${qcard}${lastCard}
       <div><div class="gh big">Dersler</div><div class="group">${courses}</div></div>
       <div><div class="gh big">Hızlı oyunlar</div><div class="hscroll">${tiles}</div></div>
     </div>`;
   }
 
+  const topicsOf = cid => { const seen = []; allItems(cid).forEach(q => { if (q.t && q.t !== 'Karma' && !seen.includes(q.t)) seen.push(q.t); }); return seen; };
   function renderCourse(cid, still) {
-    const c = COURSE[cid], all = courseItems(cid);
-    const topics = [...new Set(all.map(q => q.t))];
-    const tfN = D.tf.filter(q => q.d === cid).length, kN = D.cards.filter(q => q.d === cid).length;
-    const caseN = all.filter(q => q.c).length, openN = D.open.filter(q => q.d === cid).length;
-    const best = S.best['blitz:' + cid] || 0, m = mastery(all), seenN = all.filter(q => S.perQ[q.id]).length;
+    const c = COURSE[cid], all = courseItems(cid), every = allItems(cid);
+    const lessons = D.lessons.filter(l => l.d === cid), opens = D.open.filter(o => o.d === cid);
+    const tab = S.ctab[cid] || (lessons.length ? 'learn' : 'test');
+    const m = mastery(every), seenN = every.filter(q => S.perQ[q.id]).length, due = dueIds(cid).length;
     const ex = S.exams[cid];
-    const M = (mode, ic, col, t, d, show = true) => show ? `<button class="cell ic" data-act="start" data-mode="${mode}" data-c="${cid}">${sq(ic, col)}<div class="body"><div class="t">${t}</div><div class="s">${d}</div></div>${I('chevR', 'chev')}</button>` : '';
-    const tlist = topics.map(t => { const l = all.filter(q => q.t === t), mm = mastery(l); return `<div class="cell"><div class="body"><div class="t" style="font-size:16px">${esc(t)}</div><div class="s">${l.length} soru · %${mm}</div><div class="pbar"><i style="width:${mm}%;background:${c.c}"></i></div></div><button class="pillbtn" data-act="topictest" data-c="${cid}" data-t="${esc(t)}">Test ${I('chevR')}</button></div>`; }).join('');
+    const seg = `<div class="seg ctabs">${[['learn', 'Öğren'], ['test', 'Test'], ['open', 'Açık Uçlu']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="ctab" data-c="${cid}" data-k="${k}">${n}</button>`).join('')}</div>`;
+    const head = `<div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(c.i, c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${esc(c.name)}</div><div class="sub2" style="font-size:15px">${every.length} soru · ${seenN} çözüldü · %${m} hâkimiyet${ex ? ' · sınav ' + new Date(ex).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : ''}</div></div></div>`;
+    let body = '';
+    if (tab === 'learn') {
+      const lt = lessons.map(l => { const st = S.lessons[l.id]; return `<button class="cell ic lesson" data-act="lesson" data-id="${l.id}">${sq(st ? 'check' : 'cap', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${esc(l.title)}</div><div class="s">${l.steps.length} adım · ~${l.min || 6} dk${st ? ' · tamamlandı' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
+      const rest = topicsOf(cid).filter(t => !lessons.some(l => l.t === t));
+      body = `<div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
+        ${lt ? `<div><div class="gh">Dersler</div><div class="group">${lt}</div></div>` : ''}
+        ${rest.length ? `<div><div class="gh">Hazırlanıyor · ${rest.length} konu</div><div class="group">${rest.map(t => `<div class="cell soon"><div class="body"><div class="t">${esc(t)}</div></div><span class="tiny">yakında</span></div>`).join('')}</div><div class="gf">Bu konuların etkileşimli dersleri sıradaki güncellemelerde gelecek. Şimdilik Test bölümünden çalışabilirsin.</div></div>` : ''}`;
+    } else if (tab === 'test') {
+      const tfAll = D.tf.filter(q => q.d === cid), fbAll = D.fb.filter(q => q.d === cid);
+      const pill = (act, t, n, lab) => n ? `<button class="pillbtn" data-act="${act}" data-c="${cid}" data-t="${esc(t)}">${lab} <span class="pn">${n}</span></button>` : '';
+      const tlist = topicsOf(cid).map(t => {
+        const mc = all.filter(q => q.t === t), tf = tfAll.filter(q => q.t === t), fb = fbAll.filter(q => q.t === t), mm = mastery(mc.concat(tf, fb));
+        return `<div class="cell topic"><div class="body"><div class="t">${esc(t)}</div><div class="s">${mc.length + tf.length + fb.length} soru · %${mm}</div><div class="pbar"><i style="width:${mm}%;background:${c.c}"></i></div><div class="pills">${pill('topictest', t, mc.length, 'Test')}${pill('topictf', t, tf.length, 'D/Y')}${pill('topicfb', t, fb.length, 'Boşluk')}</div></div></div>`;
+      }).join('');
+      const M = (mode, ic, col, t, d, show = true) => show ? `<button class="cell ic" data-act="start" data-mode="${mode}" data-c="${cid}">${sq(ic, col)}<div class="body"><div class="t">${t}</div><div class="s">${d}</div></div>${I('chevR', 'chev')}</button>` : '';
+      const caseN = all.filter(q => q.c).length, best = S.best['blitz:' + cid] || 0;
+      body = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px">
+          <button class="btn" data-act="coursetest" data-c="${cid}" data-mode="learn">${I('doc')} Test çöz</button>
+          <button class="btn gray" data-act="coursetest" data-c="${cid}" data-mode="exam">${I('timer')} Deneme sınavı</button>
+        </div>
+        ${due ? `<button class="btn plain" data-act="srs" data-c="${cid}" style="margin-top:8px;height:40px;font-size:15px">${I('repeat')} Tekrar zamanı gelen ${due} soru</button>` : ''}
+        ${all.length - all.filter(q => S.perQ[q.id]).length > 0 ? `<button class="btn plain" data-act="newtest" data-c="${cid}" style="margin-top:4px;height:40px;font-size:15px">${I('sparkle')} Görmediğin ${all.length - all.filter(q => S.perQ[q.id]).length} sorudan test</button>` : ''}
+        <div><div class="gh">Konu konu</div><div class="group">${tlist}</div><div class="gf">Test: çoktan seçmeli · D/Y: doğru-yanlış · Boşluk: boşluk doldurma. Hepsi o konudan gelir.</div></div>
+        <div><div class="gh">Karışık</div><div class="group">
+          ${M('tf', 'tf', 'var(--green)', 'Doğru mu, yanlış mı?', tfAll.length + ' ifade · bütün konular', tfAll.length > 0)}
+          ${M('fb', 'pencil', 'var(--teal)', 'Boşluk doldurma', fbAll.length + ' cümle · bütün konular', fbAll.length > 0)}
+          ${M('case', 'scale', 'var(--indigo)', 'Olay çöz', caseN + ' pratik olay', caseN > 0)}
+          ${M('survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canın var, ne kadar gidebilirsin?')}
+          ${M('blitz', 'bolt', 'var(--orange)', '60 saniye blitz', best ? 'Rekorun ' + best : 'Süreye karşı hızlı tur')}
+        </div></div>`;
+    } else {
+      const units = [...new Set(opens.map(o => o.t))];
+      body = `<div class="gf" style="margin:14px 4px 0">Cevabını sınav kâğıdına yazar gibi yaz. Sonra puan noktalarını gör, kendini puanla. İstersen "Hocaya sor" ile cevabını kopyalayıp sohbette değerlendirt.</div>
+        ${units.length ? `<div><div class="gh">Konular</div><div class="group">${units.map(u => { const l = opens.filter(o => o.t === u), d = l.filter(o => S.open[o.id] != null).length; return `<button class="cell ic" data-act="openunit" data-c="${cid}" data-u="${esc(u)}">${sq('pencil', 'var(--purple)')}<div class="body"><div class="t">${esc(u)}</div><div class="s">${l.length} soru · ${d} çözüldü</div></div>${I('chevR', 'chev')}</button>`; }).join('')}</div></div>` : `<div class="card empty">${sq('pencil', 'var(--label3)')}<h3>Hazırlanıyor</h3><p>Bu dersin açık uçlu ve olay soruları sıradaki güncellemelerde eklenecek.</p></div>`}`;
+    }
     return nav(c.name, `<button class="nbtn" data-go="#/">${I('chevL')}Bugün</button>`) + `
-    <div class="${still ? '' : 'rise'}">
-      <div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(c.i, c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${esc(c.name)}</div><div class="sub2" style="font-size:15px">${all.length} soru · ${seenN} çözüldü · %${m} hâkimiyet${ex ? ' · vize ' + new Date(ex).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : ''}</div></div></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px">
-        <button class="btn" data-act="coursetest" data-c="${cid}" data-mode="learn">${I('doc')} Test çöz</button>
-        <button class="btn gray" data-act="coursetest" data-c="${cid}" data-mode="exam">${I('timer')} Deneme sınavı</button>
-      </div>
-      ${all.length - seenN > 0 ? `<button class="btn plain" data-act="newtest" data-c="${cid}" style="margin-top:8px;height:40px;font-size:15px">${I('sparkle')} Görmediğin ${all.length - seenN} sorudan test</button>` : ''}
-      <div><div class="gh">Konu konu test</div><div class="group">${tlist}</div><div class="gf">Her konunun yanındaki "Test" o konudan 10 soruluk öğrenme testi başlatır.</div></div>
-      <div><div class="gh">Diğer çalışma yolları</div><div class="group">
-        ${M('case', 'scale', 'var(--indigo)', 'Olay çöz', caseN + ' pratik olay', caseN > 0)}
-        ${M('tf', 'tf', 'var(--green)', 'Doğru mu, yanlış mı?', tfN + ' ifade', tfN > 0)}
-        ${M('cards', 'cards', 'var(--teal)', 'Bilgi kartları', kN + ' kart', kN > 0)}
-        ${M('open', 'pencil', 'var(--purple)', 'Açık uçlu pratik', openN + ' soru · örnek cevap ve puan noktaları', openN > 0)}
-        ${M('survive', 'heart', 'var(--red)', 'Hayatta kal', '3 canın var, ne kadar gidebilirsin?')}
-        ${M('blitz', 'bolt', 'var(--orange)', '60 saniye blitz', best ? 'Rekorun ' + best : 'Süreye karşı hızlı tur')}
-      </div></div>
-    </div>`;
+    <div class="${still ? '' : 'rise'}">${head}${seg}${body}</div>`;
   }
 
   /* --- test kurulumu --- */
@@ -348,9 +423,10 @@
     const head = nav('Tekrar') + '<div class="large">Tekrar</div><div class="subhead">Yanlış yaptığın sorular burada toplanır.</div>';
     if (!ids.length) return head + notesGroup() + `<div class="card empty rise">${sq('check', 'var(--green)')}<h3>Her şey yolunda</h3><p>Tekrar listen boş. Yanlış yaptığın sorular buraya gelir; art arda 2 kez doğru cevaplayınca listeden çıkar.</p></div>`;
     const by = {}; ids.forEach(id => { const d = ITEMS[id].d; by[d] = (by[d] || 0) + 1; });
-    const mcqN = ids.filter(id => ITEMS[id].type === 'mcq').length;
+    const mcqN = ids.length; const due = dueIds().length;
     return head + `<div class="rise">
-      <div class="card" style="display:flex;gap:16px;align-items:center">${ring(100, 72, 12, ['#e0a24f', '#b0373a'], `<div><b style="font-size:20px">${ids.length}</b></div>`)}<div style="flex:1;min-width:0"><div style="font-weight:600">${ids.length} soru bekliyor</div><div class="sub2" style="margin:2px 0 12px">Her biri art arda 2 doğruyla listeden çıkar.</div><button class="btn" style="height:44px;font-size:16px" data-act="wrongtest" data-c="" ${mcqN ? '' : 'disabled'}>${I('doc')} Yanlışlardan test</button></div></div>
+      <div class="card" style="display:flex;gap:16px;align-items:center">${ring(100, 72, 12, ['#e0a24f', '#b0373a'], `<div><b style="font-size:20px">${ids.length}</b></div>`)}<div style="flex:1;min-width:0"><div style="font-weight:600">Hata defteri · ${ids.length} soru</div><div class="sub2" style="margin:2px 0 12px">Her biri art arda 2 doğruyla listeden çıkar.</div><button class="btn" style="height:44px;font-size:16px" data-act="wrongtest" data-c="" ${mcqN ? '' : 'disabled'}>${I('doc')} Yanlışlardan test</button></div></div>
+      ${due ? `<div><div class="gh">Aralıklı tekrar</div><div class="group"><button class="cell ic" data-act="srs" data-c="">${sq('repeat', 'var(--blue)')}<div class="body"><div class="t">Tekrar zamanı gelen ${due} soru</div><div class="s">Doğru bildiklerin 1, 3, 7, 21 ve 60 gün arayla geri gelir</div></div>${I('chevR', 'chev')}</button></div></div>` : ''}
       ${notesGroup()}
       <div><div class="gh">Derslere göre</div><div class="group">${D.courses.filter(c => by[c.id]).map(c => `<button class="cell ic" data-act="wrongtest" data-c="${c.id}">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div></div><div class="v">${by[c.id]}</div>${I('chevR', 'chev')}</button>`).join('')}</div></div>
     </div>`;
@@ -384,8 +460,9 @@
     <div class="rise">
       <div class="group"><div class="cell" style="padding:14px 16px;gap:16px"><div class="avatar xl">${esc(initial())}</div><div class="body" style="padding:0"><div class="t" style="font-size:22px;font-weight:600">${esc(S.name || 'Öğrenci')}</div><div class="s" style="font-size:15px">${RANK(lv.l)} · Seviye ${lv.l}</div><div class="lvlbar"><i style="width:${pct(lv.x, lv.need)}%"></i></div></div></div>
         <div class="cell"><div class="body" style="padding:8px 0"><div class="field" style="background:var(--fill2);height:44px"><input id="nm" value="${esc(S.name)}" placeholder="Adın" maxlength="30" enterkeyhint="done" autocomplete="given-name"></div></div><button class="nbtn" data-act="savename" style="font-weight:600">Kaydet</button></div></div>
-      <div><div class="gh">Vize tarihleri</div><div class="group">${D.courses.map(c => `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div></div><input type="date" class="datein" data-exam="${c.id}" value="${S.exams[c.id] || ''}"></div>`).join('')}</div><div class="gf">Tarih girersen ana ekranda en yakın vizeye kalan gün görünür.</div></div>
+      <div><div class="gh">Sınav tarihleri</div><div class="group">${D.courses.map(c => `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div></div><input type="date" class="datein" data-exam="${c.id}" value="${S.exams[c.id] || ''}"></div>`).join('')}</div><div class="gf">Tarih girersen ana ekranda en yakın sınava kalan gün görünür.</div></div>
       <div><div class="gh">Görünüm</div><div class="group">
+        <div class="cell ic">${sq('pencil', 'var(--teal)')}<div class="body"><div class="t">Boşluk doldurma</div><div class="s">Yaz: sınav gibi · Seç: kelime bankası</div></div>${seg('fbmode', st.fbBank ? 'bank' : 'type', [['type', 'Yaz'], ['bank', 'Seç']])}</div>
         <div class="cell ic">${sq('palette', 'var(--blue)')}<div class="body"><div class="t">Tema</div></div>${seg('style', st.style, [['paper', 'Kâğıt'], ['ios', 'iOS']], 62)}</div>
         <div class="cell ic">${sq('moon', 'var(--indigo)')}<div class="body"><div class="t">Mod</div></div>${seg('theme', st.theme, [['auto', 'Oto'], ['light', 'Açık'], ['dark', 'Koyu']])}</div>
         <div class="cell ic">${sq('textsize', 'var(--teal)')}<div class="body"><div class="t">Soru yazısı</div></div>${seg('fs', st.fs, [['m', 'A'], ['l', 'A+'], ['xl', 'A++']])}</div>
@@ -397,7 +474,13 @@
         <div class="cell ic">${sq('phone', 'var(--indigo)')}<div class="body"><div class="t">Titreşim</div></div>${sw('vib', st.vib)}</div>
       </div></div>
       ${standalone() ? '' : `<div><div class="gh">Uygulama</div><div class="group"><button class="cell ic" data-act="install"><img src="icons/logo.png" width="30" height="30" alt="" style="flex:none"><div class="body"><div class="t">Mekteb-i Hukuk'u telefona yükle</div><div class="s">Ana ekrana ekle, internetsiz çalışsın</div></div><span class="get" style="background:var(--fill);color:var(--blue);font-weight:700;font-size:15px;padding:6px 16px;border-radius:999px">YÜKLE</span></button></div></div>`}
-      <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} soru · ${D.tf.filter(q => q.d === c.id).length} D/Y · ${D.cards.filter(q => q.d === c.id).length} kart${o ? ' · ' + o + ' açık uçlu' : ''}</div></div></div>`; }).join('')}</div><div class="gf">Bütün sorularda her şıkkın açıklaması ve sınav ipucu var.</div></div>
+      <div><div class="gh">Yedek</div><div class="group">
+        <div class="cell ic">${sq('check', 'var(--green)')}<div class="body"><div class="t">Otomatik yedek açık</div><div class="s">Her cevap cihazında iki ayrı yere kaydedilir${S.persisted ? ' · kalıcı depolama izni verildi' : ''}${S.lastExport ? ' · son dosya yedeği ' + new Date(S.lastExport).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) : ''}</div></div></div>
+        <button class="cell ic" data-act="export">${sq('download', 'var(--blue)')}<div class="body"><div class="t">Yedeği dosyaya kaydet</div><div class="s">Dosyalar uygulamasına kaydet; telefon değişirse geri yükle</div></div>${I('chevR', 'chev')}</button>
+        <button class="cell ic" data-act="import">${sq('repeat', 'var(--indigo)')}<div class="body"><div class="t">Yedekten geri yükle</div></div>${I('chevR', 'chev')}</button>
+      </div><input type="file" id="impf" accept="application/json,.json" hidden><div class="gf">İnternet gerekmez. Uygulamayı ana ekrandan aç; böylece telefon verileri silmez.</div></div>
+      <div><div class="gh">Hata bildirimleri</div><div class="group"><button class="cell ic" data-act="reports">${sq('flag', 'var(--orange)')}<div class="body"><div class="t">Bildirdiğin sorular</div><div class="s">${Object.keys(S.reports).length} soru işaretli · listeyi kopyalayıp bana gönder</div></div>${I('chevR', 'chev')}</button></div></div>
+      <div><div class="gh">İçerik</div><div class="group">${D.courses.map(c => { const o = D.open.filter(q => q.d === c.id).length, l = D.lessons.filter(q => q.d === c.id).length, b = D.fb.filter(q => q.d === c.id).length; return `<div class="cell ic">${sq(c.i, c.c)}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">${D.mcq.filter(q => q.d === c.id).length} test · ${D.tf.filter(q => q.d === c.id).length} D/Y${b ? ' · ' + b + ' boşluk' : ''}${o ? ' · ' + o + ' açık uçlu' : ''}${l ? ' · ' + l + ' ders' : ''}</div></div></div>`; }).join('')}</div><div class="gf">Bütün sorularda her şıkkın açıklaması ve sınav ipucu var.</div></div>
       <div><div class="gh">Diğer</div><div class="group">
         <button class="cell ic" data-act="intro">${sq('sparkle', 'var(--blue)')}<div class="body"><div class="t">Tanıtımı yeniden göster</div></div>${I('chevR', 'chev')}</button>
         <button class="cell ic" data-act="reset">${sq('trash', 'var(--red)')}<div class="body"><div class="t" style="color:var(--red)">İlerlemeyi sıfırla</div></div></button>
@@ -559,25 +642,29 @@
 
   /* ---------- oyunlar ---------- */
   function buildItem(q) {
+    if (q.type === 'fb') { const bank = shuffle([q.a[0]].concat((q.w && q.w.length ? q.w : shuffle(D.fb.filter(x => x.d === q.d && x.id !== q.id).map(x => x.a[0])).slice(0, 3)))); return { kind: 'fb', id: q.id, q, bank }; }
     if (q.type === 'tf' || q.s) return { kind: 'tf', id: q.id, q };
     const num = o => { const m = o.trim().replace(/[−–]/g, '-').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').match(/^-?\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(',', '.')) : NaN; };
     const nums = q.o.every(o => !isNaN(num(o)));
     const idx = q.o.map((_, i) => i);
     return { kind: 'mcq', id: q.id, q, order: nums ? idx.sort((a, b) => num(q.o[a]) - num(q.o[b])) : shuffle(idx) };
   }
-  function startGame(mode, cid) {
-    const pool = courseItems(cid);
-    const tfPool = D.tf.filter(q => !cid || q.d === cid).map(q => ITEMS[q.id]);
+  function startGame(mode, cid, topic, ids) {
+    const pool = courseItems(cid).filter(q => !topic || q.t === topic);
+    const tfPool = D.tf.filter(q => (!cid || q.d === cid) && (!topic || q.t === topic)).map(q => ITEMS[q.id]);
+    const fbPool = D.fb.filter(q => (!cid || q.d === cid) && (!topic || q.t === topic)).map(q => ITEMS[q.id]);
     let items = [];
-    const g = { mode, cid, i: 0, ok: 0, bad: 0, combo: 0, best: 0, xp: 0, log: [], answered: false };
+    const g = { mode, cid, topic, i: 0, ok: 0, bad: 0, combo: 0, best: 0, xp: 0, log: [], answered: false };
     if (mode === 'survive') { items = pickWeighted(pool, pool.length); g.lives = 3; }
     else if (mode === 'case') items = shuffle(D.mcq.filter(q => q.c && (!cid || q.d === cid)));
-    else if (mode === 'tf') items = shuffle(tfPool).slice(0, 15);
+    else if (mode === 'tf') items = pickWeighted(tfPool, 15);
+    else if (mode === 'fb') items = pickWeighted(fbPool, 12);
+    else if (mode === 'mix') items = shuffle((ids || []).map(id => ITEMS[id]).filter(Boolean)).slice(0, 25);
     else if (mode === 'blitz') { items = shuffle(pool.concat(tfPool)); g.time = 60; }
     else if (mode === 'quiz') items = pickWeighted(pool, 10);
-    else if (mode === 'cards') { g.cards = shuffle(D.cards.filter(k => !cid || k.d === cid)); g.known = 0; g.flip = false; g.total = g.cards.length; }
-    else if (mode === 'open') { g.list = D.open.filter(o => !cid || o.d === cid); g.unit = null; }
-    if (!['cards', 'open'].includes(mode)) {
+    else if (mode === 'lesson') { g.L = LESSON[ids]; if (!g.L) return; g.si = 0; g.st = {}; g.score = 0; g.max = 0; }
+    else if (mode === 'open') { g.qs = D.open.filter(o => o.d === cid && o.t === topic); g.oi = 0; g.ost = { show: false, chk: [] }; if (!g.qs.length) return; }
+    if (!['open', 'lesson'].includes(mode)) {
       if (!items.length) { toast('info', 'var(--blue)', 'Bu seçimde soru yok'); return; }
       g.items = items.map(buildItem);
     }
@@ -606,7 +693,7 @@
     }, 250);
   }
   function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
-  const MODE = { quiz: 'Quiz', survive: 'Hayatta kal', blitz: 'Blitz', case: 'Olay çöz', tf: 'Doğru / Yanlış', review: 'Tekrar', cards: 'Bilgi kartları', open: 'Açık uçlu' };
+  const MODE = { quiz: 'Quiz', survive: 'Hayatta kal', blitz: 'Blitz', case: 'Olay çöz', tf: 'Doğru / Yanlış', fb: 'Boşluk doldurma', mix: 'Tekrar', review: 'Tekrar', open: 'Açık uçlu', lesson: 'Ders' };
 
   const gtop = (progress, right) => `<div class="gtop"><button class="nbtn circle" data-act="quit" aria-label="Kapat">${I('x')}</button><div class="prog"><i style="width:${progress}%"></i></div>${right}</div>`;
   function repaint(keepScroll) { const y = scrollY; const v = $app.querySelector('.view'); if (v) { v.className = 'view none'; v.innerHTML = renderGame(); animateRings(); } if (keepScroll) scrollTo(0, y); }
@@ -615,7 +702,7 @@
     const g = game;
     if (g.mode === 'test') return g.view === 'result' ? renderTestResult() : renderTest();
     if (g.done) return renderResult();
-    if (g.mode === 'cards') return renderCards();
+    if (g.mode === 'lesson') return renderLesson();
     if (g.mode === 'open') return renderOpen();
     const it = g.items[g.i];
     if (!it) { setTimeout(finish); return ''; }
@@ -627,7 +714,14 @@
     const q = it.q, c = COURSE[q.d];
     const meta = `<div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[q.d]}</span>${q.t ? `<span class="tag">${esc(q.t)}</span>` : ''}</div>`;
     let body;
-    if (it.kind === 'tf') {
+    if (it.kind === 'fb') {
+      const a = g.answered, bankMode = S.settings.fbBank || g.bankOn;
+      const parts = esc(q.s).split('___');
+      const blank = a ? `<span class="blank ${g.lastOk ? 'ok' : 'bad'}">${esc(g.lastOk ? (g.typed || q.a[0]) : (g.typed || '—'))}</span>` : `<span class="blank cur">${esc(g.typed || '') || '&nbsp;'}</span>`;
+      body = `${meta}<div class="fbcard">${parts[0]}${blank}${parts[1] || ''}</div>`;
+      if (!a) body += bankMode ? `<div class="bank">${it.bank.map(w => `<button class="bw" data-act="fbw" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>`
+        : `<div class="fbin"><input id="fbin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Boşluğa ne gelir?"><button class="btn" data-act="fbcheck">Kontrol et</button></div><div style="text-align:center;margin-top:10px"><button class="btn plain" data-act="fbbank" style="height:36px;font-size:15px;width:auto">Seçenekleri göster</button></div>`;
+    } else if (it.kind === 'tf') {
       const a = g.answered;
       body = `${meta}<div class="tfcard">${esc(q.s)}</div><div class="tfbtns"><button class="btn t ${a && q.v ? 'on' : ''}" data-act="tf" data-v="1" ${a ? 'disabled' : ''}>${I('check')} Doğru</button><button class="btn f ${a && !q.v ? 'on' : ''}" data-act="tf" data-v="0" ${a ? 'disabled' : ''}>${I('x')} Yanlış</button></div>`;
     } else {
@@ -641,11 +735,12 @@
     }
     let sh = '';
     if (g.answered && g.mode !== 'blitz') {
-      const ok = g.lastOk, ans = it.kind === 'tf' ? (q.v ? 'Doğru' : 'Yanlış') : q.o[q.a];
+      const ok = g.lastOk, ans = it.kind === 'tf' ? (q.v ? 'Doğru' : 'Yanlış') : it.kind === 'fb' ? q.a[0] : q.o[q.a];
       const last = g.mode === 'survive' && g.lives <= 0;
       let ex = '';
       if (it.kind === 'mcq' && q.x) { ex = (!ok ? `<div class="ex"><b style="color:var(--red)">Senin cevabın:</b> ${esc(q.x[g.pick] || '')}</div>` : '') + `<div class="ex"><b style="color:var(--green)">Doğru cevap:</b> ${esc(q.x[q.a] || q.e || '')}</div>` + (q.tip ? `<div class="ex" style="color:var(--tipfg)"><b>İpucu:</b> ${esc(q.tip)}</div>` : ''); }
-      else ex = q.e ? `<div class="ex">${esc(q.e)}</div>` : '<div style="height:8px"></div>';
+      else ex = (g.near ? `<div class="ex"><b>Doğru sayıldı.</b> Doğru yazımı: <b>${esc(q.a[0])}</b></div>` : '') + (q.e ? `<div class="ex">${esc(q.e)}</div>` : '<div style="height:8px"></div>');
+      ex += `<div style="text-align:right;margin:-2px 0 8px"><button class="rep ${S.reports[q.id] ? 'on' : ''}" data-act="report" data-id="${q.id}">${I('flag')} ${S.reports[q.id] ? 'Bildirildi' : 'Hata bildir'}</button></div>`;
       sh = `<div class="sheet ${ok ? 'ok' : 'bad'}"><div><div class="hd">${sq(ok ? 'check' : 'x', ok ? 'var(--green)' : 'var(--red)')}${ok ? g.praise : 'Yanlış'}${ok && g.combo >= 3 ? `<span class="tag" style="margin-left:auto;background:rgba(255,149,0,.16);color:var(--orange)">${I('flame')} ${g.combo} seri</span>` : ''}</div>
         ${!ok ? `<div class="ans">Doğru cevap: ${esc(ans)}</div>` : ''}${ex}
         <button class="btn ${ok ? 'green' : 'red'}" data-act="next">${last ? 'Sonucu gör' : 'Devam'}</button></div></div>`;
@@ -669,7 +764,7 @@
   function next() {
     const g = game;
     if (g.mode === 'survive' && g.lives <= 0) return finish();
-    g.i++; g.answered = false; g.pick = undefined;
+    g.i++; g.answered = false; g.pick = undefined; g.typed = ''; g.near = false; g.bankOn = false;
     if (g.i >= g.items.length) { if (g.mode === 'survive') g.items = g.items.concat(shuffle(g.items.map(x => buildItem(x.q)))); else return finish(); }
     repaint(); window.scrollTo(0, 0);
   }
@@ -683,59 +778,169 @@
       const v = $app.querySelector('.view'); v.className = 'view fade'; v.innerHTML = renderResult();
       window.scrollTo(0, 0); animateRings(); flushBadge(900);
       const total = g.ok + g.bad;
-      if ((total >= 5 && pct(g.ok, total) >= 85) || (g.mode === 'blitz' && g.ok > g.prevBest && g.ok >= 5) || (g.mode === 'cards' && g.known >= 10)) { setTimeout(confetti, 450); setTimeout(() => sfx('win'), 380); }
+      if ((total >= 5 && pct(g.ok, total) >= 85) || (g.mode === 'blitz' && g.ok > g.prevBest && g.ok >= 5) || (g.mode === 'lesson' && g.max && g.score / g.max >= .7)) { setTimeout(confetti, 450); setTimeout(() => sfx('win'), 380); }
     }
   }
 
   function renderResult() {
     const g = game, total = g.ok + g.bad;
     let p = pct(g.ok, total), inner, title, sub;
-    if (g.mode === 'cards') { p = pct(g.known, g.total); inner = `<div><b>${g.known}</b><small>/ ${g.total} kart</small></div>`; title = g.known === g.total ? 'Hepsini biliyorsun!' : 'Kartlar bitti'; sub = 'Bilmediğin kartlar tekrar karşına çıktı.'; }
-    else if (g.mode === 'open') { const done = (g.qs || []).filter(o => S.open[o.id] != null); p = done.length ? Math.round(done.reduce((a, o) => a + S.open[o.id], 0) / done.length) : 0; inner = `<div><b>%${p}</b><small>puan</small></div>`; title = 'Ünite tamam'; sub = 'Puan getiren noktaları ne kadar yakaladığına göre.'; }
+    if (g.mode === 'lesson') { p = pct(g.score, g.max); inner = `<div><b>%${p}</b><small>ilk denemede</small></div>`; title = 'Ders tamamlandı'; sub = p >= 70 ? 'Şimdi bu konunun testini çöz, öğrendiğin kalıcı olsun.' : 'Testi çözmeden önce özete bir kez daha göz atabilirsin.'; }
+    else if (g.mode === 'open') { const done = (g.qs || []).filter(o => S.open[o.id] != null); p = done.length ? Math.round(done.reduce((a, o) => a + S.open[o.id], 0) / done.length) : 0; inner = `<div><b>%${p}</b><small>puan</small></div>`; title = 'Konu tamam'; sub = 'Puan getiren noktaları ne kadar yakaladığına göre.'; }
     else if (g.mode === 'blitz') { inner = `<div><b>${g.ok}</b><small>doğru</small></div>`; p = Math.min(100, g.ok * 5); const rec = g.ok > (g.prevBest || 0); title = rec ? 'Yeni rekor!' : 'Süre doldu'; sub = rec ? (g.prevBest ? `Önceki rekorun ${g.prevBest} idi.` : 'İlk rekorun kaydedildi.') : `Rekorun ${g.prevBest}. Bir daha dene!`; }
     else if (g.mode === 'survive') { inner = `<div><b>${g.ok}</b><small>soru</small></div>`; p = Math.min(100, g.ok * 4); title = g.ok >= 15 ? 'Efsane dayanıklılık!' : g.ok >= 7 ? 'Güzel seri!' : 'Canlar bitti'; sub = `En uzun serin ${g.best} doğru.`; }
     else { inner = `<div><b>%${p}</b><small>${g.ok}/${total}</small></div>`; title = p >= 85 ? 'Muhteşem!' : p >= 60 ? 'İyi gidiyorsun' : 'Biraz daha tekrar'; sub = p >= 85 ? 'Bu konuda vizeye hazırsın.' : 'Yanlışlar tekrar listene eklendi.'; }
     const grad = p >= 85 ? ['#5ad97a', '#2f7a4c'] : p >= 60 ? accentGrad() : ['#e0a24f', '#b5761c'];
     const wrongs = (g.log || []).filter(x => !x.ok);
-    const list = wrongs.length ? `<div class="gh">Yanlışların · ${wrongs.length}</div><div class="group rev">${wrongs.map(x => { const q = ITEMS[x.id]; const ans = q.type === 'tf' ? (q.v ? 'Doğru' : 'Yanlış') : q.o[q.a]; const e = q.type === 'mcq' && q.x ? q.x[q.a] : q.e; return `<div class="it"><div class="q">${esc(q.q || q.s)}</div><div class="a">${I('check')}<span>${esc(ans)}</span></div>${e ? `<div class="e">${esc(e)}</div>` : ''}</div>`; }).join('')}</div>` : '';
-    const stats = ['cards', 'open'].includes(g.mode) ? '<div style="height:22px"></div>' : `<div class="stats3"><div><b style="color:var(--green)">${g.ok}</b><span>Doğru</span></div><div><b style="color:var(--red)">${g.bad}</b><span>Yanlış</span></div><div><b style="color:var(--blue)">+${g.xp}</b><span>XP</span></div></div>`;
+    const list = wrongs.length ? `<div class="gh">Yanlışların · ${wrongs.length}</div><div class="group rev">${wrongs.map(x => { const q = ITEMS[x.id]; const ans = q.type === 'tf' ? (q.v ? 'Doğru' : 'Yanlış') : q.type === 'fb' ? q.a[0] : q.o[q.a]; const e = q.type === 'mcq' && q.x ? q.x[q.a] : q.e; return `<div class="it"><div class="q">${esc(q.q || q.s)}</div><div class="a">${I('check')}<span>${esc(ans)}</span></div>${e ? `<div class="e">${esc(e)}</div>` : ''}</div>`; }).join('')}</div>` : '';
+    const stats = ['lesson', 'open'].includes(g.mode) ? '<div style="height:22px"></div>' : `<div class="stats3"><div><b style="color:var(--green)">${g.ok}</b><span>Doğru</span></div><div><b style="color:var(--red)">${g.bad}</b><span>Yanlış</span></div><div><b style="color:var(--blue)">+${g.xp}</b><span>XP</span></div></div>`;
     return `<div class="result rise">
       <div class="tiny" style="font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.03em">${MODE[g.mode]}${g.cid ? ' · ' + esc(COURSE[g.cid].name) : ''}</div>
       <div>${ring(p, 170, 13, grad, inner)}</div>
       <div><h2>${title}</h2><div class="sub">${sub}</div></div>
       ${stats}
-      <div style="display:flex;flex-direction:column;gap:10px"><button class="btn" data-act="again">${I('repeat')} Tekrar oyna</button><button class="btn gray" data-act="quitdone">Bitti</button></div>
+      <div style="display:flex;flex-direction:column;gap:10px">${g.mode === 'lesson' ? `<button class="btn" data-act="topictest" data-c="${g.L.d}" data-t="${esc(g.L.t)}">${I('doc')} Bu konunun testi</button>${D.fb.some(q => q.t === g.L.t) ? `<button class="btn gray" data-act="topicfb" data-c="${g.L.d}" data-t="${esc(g.L.t)}">${I('pencil')} Boşluk doldurma</button>` : ''}` : `<button class="btn" data-act="again">${I('repeat')} Tekrar oyna</button>`}<button class="btn gray" data-act="quitdone">Bitti</button></div>
       <div style="text-align:left">${list}</div>
     </div>`;
   }
 
-  function renderCards() {
-    const g = game, k = g.cards[0];
-    if (!k) { setTimeout(finish); return ''; }
-    const c = COURSE[k.d], done = g.total - g.cards.length;
-    return gtop(pct(done, g.total), `<div class="st" style="color:var(--green)">${I('check')} ${g.known}</div>`) + `
-      <div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[k.d]}</span><span class="tag">${esc(k.t)}</span></div>
-      <div class="flip ${g.flip ? 'on' : ''}" data-act="flip"><div class="in"><div class="f"><span class="lab">Kavram</span>${esc(k.f)}<span class="hint">${I('hand')} Çevirmek için dokun</span></div><div class="b"><span class="lab">Tanım</span>${esc(k.b)}</div></div></div>
-      ${g.flip ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn gray" style="color:var(--red)" data-act="card" data-v="0">${I('repeat')} Tekrar</button><button class="btn green" data-act="card" data-v="1">${I('check')} Biliyorum</button></div>` : `<button class="btn" data-act="flip">Cevabı göster</button>`}`;
+  /* ---------- etkileşimli ders ---------- */
+  const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').split(/\n\n+/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
+  const stepDone = (k, st) => ['read', 'compare', 'hook'].includes(k) || !!(st && st.done);
+  function renderLesson() {
+    const g = game, L = g.L, step = L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {}), c = COURSE[L.d];
+    const last = g.si === L.steps.length - 1, done = stepDone(step.k, st);
+    const h = step.h ? `<div class="lh">${esc(step.h)}</div>` : '';
+    const optBtn = (o, i, act, extra = '') => { const tried = st.tried && st.tried.includes(i); const cls = tried ? (o.ok ? 'ok' : 'bad') : ''; return `<button class="opt ${cls}${extra}" data-act="${act}" data-i="${i}" ${tried || (st.done && !['olay'].includes(step.k)) ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb || '')}</div>` : ''}`; };
+    let b = '';
+    switch (step.k) {
+      case 'olay': b = `${h}<div class="qtext case">${esc(step.text)}<span class="ask">${esc(step.ask)}</span></div><div class="opts">${step.opts.map((o, i) => optBtn(o, i, 'lpick')).join('')}</div>`; break;
+      case 'read': b = `${h}<div class="lread">${md(step.text)}</div>`; break;
+      case 'mcq': b = `${h || '<div class="lh">Hemen dene</div>'}<div class="qtext">${esc(step.q)}</div><div class="opts">${step.opts.map((o, i) => optBtn(o, i, 'lpick')).join('')}</div>`; break;
+      case 'sort': {
+        const placed = st.placed || {};
+        const left = step.items.map((it, i) => i).filter(i => placed[i] === undefined);
+        b = `${h}<div class="sub2" style="margin-bottom:12px">${esc(step.q)}</div>
+          <div class="pool">${left.map(i => `<button class="chipc ${st.sel === i ? 'on' : ''} ${st.wrong === i ? 'shake' : ''}" data-act="lsel" data-i="${i}">${esc(step.items[i].t)}</button>`).join('') || '<div class="tiny" style="padding:8px">Hepsi yerleşti.</div>'}</div>
+          ${st.msg ? `<div class="lfb ${st.msgOk ? 'ok' : 'bad'}" style="margin:10px 0 0">${esc(st.msg)}</div>` : ''}
+          <div class="bins">${step.bins.map((bn, k) => `<button class="bin ${st.sel !== undefined ? 'ready' : ''}" data-act="lbin" data-k="${k}"><b>${esc(bn)}</b>${step.items.map((it, i) => placed[i] === k ? `<span class="pl">${I('check')} ${esc(it.t)}</span>` : '').join('')}</button>`).join('')}</div>`;
+        break;
+      }
+      case 'timeline': {
+        const v = st.v || 0;
+        b = `${h}<div class="sub2" style="margin-bottom:14px">${esc(step.q)}</div>
+          <div class="card tl"><div class="tlv"><b id="tlv">${String(v).replace('.', ',')}</b> ${esc(step.unit)} geçti</div>
+          <input type="range" min="0" max="${step.max}" step="0.5" value="${v}" id="tlr" class="tlr">
+          ${step.tracks.map((t, i) => { const okk = v >= t.need; return `<div class="trk" data-need="${t.need}"><div class="tt"><b>${esc(t.label)}</b><span>${esc(t.from)} en az ${t.need} ${esc(step.unit)}</span></div><div class="tb2"><i style="width:${Math.min(100, v / t.need * 100)}%"></i></div><div class="ts ${okk ? 'ok' : ''}">${okk ? `${I('check')} Gaiplik istenebilir (${esc(t.art)})` : `Henüz erken: ${String(Math.max(0, t.need - v)).replace('.', ',')} ${esc(step.unit)} daha`}</div></div>`; }).join('')}
+          </div>${step.note ? `<div class="tip" style="margin-top:12px"><b>${I('bulb')} Not</b>${esc(step.note)}</div>` : ''}`;
+        break;
+      }
+      case 'tree': {
+        const k = st.k || 0;
+        b = `${h}<div class="qtext case">${esc(step.text)}</div>` + step.steps.slice(0, k + 1).map((q, j) => {
+          const s2 = (st.s && st.s[j]) || { tried: [] };
+          return `<div class="tstep"><div class="ta">${esc(q.ask)}</div><div class="opts">${q.opts.map((o, i) => { const tried = s2.tried.includes(i); return `<button class="opt sm ${tried ? (o.ok ? 'ok' : 'bad') : ''}" data-act="ltree" data-j="${j}" data-i="${i}" ${tried || s2.ok ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div></div>`;
+        }).join('') + (st.done ? `<div class="tip" style="margin-top:14px"><b>${I('scale')} Sonuç</b>${esc(step.result)}</div>` : '');
+        break;
+      }
+      case 'compare': b = `${h}<div class="cmp"><table><thead><tr>${step.cols.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${step.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; break;
+      case 'hook': b = `${h}<div class="hooks">${step.items.map(x => `<div class="hk">${I('bulb')}<span>${md(x).replace(/^<p>|<\/p>$/g, '')}</span></div>`).join('')}</div>`; break;
+      case 'check': {
+        const k = st.k || 0, q = step.qs[Math.min(k, step.qs.length - 1)], s2 = (st.s && st.s[k]) || { tried: [] };
+        b = `${h}<div class="sub2" style="margin-bottom:6px">Soru ${Math.min(k + 1, step.qs.length)} / ${step.qs.length}</div><div class="qtext">${esc(q.q)}</div><div class="opts">${q.opts.map((o, i) => { const tried = s2.tried.includes(i), show = s2.ans !== undefined && (tried || o.ok); return `<button class="opt ${show ? (o.ok ? 'ok' : 'bad') : ''}" data-act="lcheck" data-i="${i}" ${s2.ans !== undefined ? 'disabled' : ''}><span class="k">${show ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div>`;
+        break;
+      }
+    }
+    const nextLbl = step.k === 'check' && !st.done && (st.k || 0) < step.qs.length - 1 ? 'Sonraki soru' : last ? 'Dersi bitir' : 'Devam';
+    const canNext = done || (step.k === 'check' && st.s && st.s[st.k || 0] && st.s[st.k || 0].ans !== undefined);
+    const foot = `<div class="navbar2"><div><button class="btn gray" data-act="lprev" ${g.si === 0 ? 'disabled' : ''}>${I('chevL')}</button><button class="btn" data-act="lnext" ${canNext ? '' : 'disabled'}>${nextLbl} ${I('chevR')}</button></div></div>`;
+    return gtop(pct(g.si + (done ? 1 : 0), L.steps.length), `<div class="st">${g.si + 1}/${L.steps.length}</div>`) + `<div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[L.d]}</span><span class="tag">${esc(L.title)}</span></div><div class="lesson-step fresh">${b}</div><div style="height:120px"></div>` + foot;
+  }
+  const L_ = i => 'ABCDE'[i];
+  function lessonAct(a, el) {
+    const g = game, step = g.L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {});
+    const firstTry = (arr, ok) => { if (!arr.length) { g.max++; if (ok) g.score++; } };
+    if (a === 'lpick') {
+      const i = +el.dataset.i, o = step.opts[i]; st.tried = st.tried || [];
+      if (step.k === 'olay') { if (st.done) return; st.tried.push(i); if (!o.ok) { const ci = step.opts.findIndex(x => x.ok); if (ci >= 0 && !st.tried.includes(ci)) st.tried.push(ci); } st.done = true; sfx(o.ok ? 'ok' : 'select'); haptic(8); }
+      else { if (st.done || st.tried.includes(i)) return; firstTry(st.tried, o.ok); st.tried.push(i); beep(!!o.ok); if (o.ok) st.done = true; }
+    } else if (a === 'lsel') { st.sel = +el.dataset.i; st.wrong = undefined; haptic(6); sfx('select'); }
+    else if (a === 'lbin') {
+      if (st.sel === undefined) return; const k = +el.dataset.k, it = step.items[st.sel]; st.placed = st.placed || {}; st.miss = st.miss || {};
+      if (!(st.sel in st.miss)) { g.max++; if (it.b === k) g.score++; }
+      if (it.b === k) { st.placed[st.sel] = k; st.msg = it.fb; st.msgOk = true; st.sel = undefined; beep(true); }
+      else { st.miss[st.sel] = 1; st.wrong = st.sel; st.msg = 'Bu kutu değil. ' + it.fb; st.msgOk = false; beep(false); }
+      if (Object.keys(st.placed).length === step.items.length) st.done = true;
+    } else if (a === 'ltree') {
+      const j = +el.dataset.j, i = +el.dataset.i, o = step.steps[j].opts[i]; st.s = st.s || {}; const s2 = st.s[j] || (st.s[j] = { tried: [] });
+      if (s2.ok || s2.tried.includes(i)) return; firstTry(s2.tried, o.ok); s2.tried.push(i); beep(!!o.ok);
+      if (o.ok) { s2.ok = true; if (j === step.steps.length - 1) st.done = true; else st.k = j + 1; }
+    } else if (a === 'lcheck') {
+      const k = st.k || 0, q = step.qs[k], i = +el.dataset.i; st.s = st.s || {}; const s2 = st.s[k] || (st.s[k] = { tried: [] });
+      if (s2.ans !== undefined) return; s2.ans = i; s2.tried.push(i); g.max++; if (q.opts[i].ok) g.score++; beep(!!q.opts[i].ok);
+      if (k === step.qs.length - 1) st.done = true;
+    } else if (a === 'lnext') {
+      if (step.k === 'check' && !st.done) { st.k = (st.k || 0) + 1; repaint(); scrollTo(0, 0); return; }
+      if (g.si < g.L.steps.length - 1) { g.si++; sfx('whoosh'); repaint(); scrollTo(0, 0); return; }
+      // ders bitti
+      const first = !S.lessons[g.L.id]; S.lessons[g.L.id] = { d: today(), p: pct(g.score, g.max) };
+      if (first) { S.xp += 30; g.xp = 30; }
+      g.ok = g.score; g.bad = g.max - g.score; finish(); return;
+    } else if (a === 'lprev') { if (g.si > 0) { g.si--; repaint(); scrollTo(0, 0); } return; }
+    repaint(true);
+  }
+  function tlInput(v) {
+    const g = game, step = g.L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {});
+    const prev = st.v || 0; st.v = v; if (v >= Math.max(...step.tracks.map(t => t.need))) st.done = true;
+    const lab = document.getElementById('tlv'); if (lab) lab.textContent = String(v).replace('.', ',');
+    document.querySelectorAll('.trk').forEach((el, i) => { const t = step.tracks[i], okk = v >= t.need; el.querySelector('.tb2 i').style.width = Math.min(100, v / t.need * 100) + '%'; const ts = el.querySelector('.ts'); ts.className = 'ts' + (okk ? ' ok' : ''); ts.innerHTML = okk ? `${I('check')} Gaiplik istenebilir (${esc(t.art)})` : `Henüz erken: ${String(Math.max(0, t.need - v)).replace('.', ',')} ${esc(step.unit)} daha`; if (okk && prev < t.need) { sfx('ok'); haptic(10); } });
+    if (Math.floor(v) !== Math.floor(prev)) sfx('tick', true, false);
+    const nb = document.querySelector('[data-act=lnext]'); if (nb && st.done) nb.disabled = false;
   }
 
-  function renderOpen() {
-    const g = game;
-    if (!g.unit) {
-      const units = [...new Set(g.list.map(o => o.t))];
-      return gtop(0, '') + `<div class="large" style="font-size:30px;margin-top:8px">Açık uçlu pratik</div><div class="subhead" style="margin-top:6px;line-height:1.4">Soruyu oku, cevabını yaz ya da kafanda kur. Sonra örnek cevabı aç ve puan getiren noktaları işaretleyerek kendini puanla.</div>
-      <div class="group rise">${units.map(u => { const l = g.list.filter(o => o.t === u); const d = l.filter(o => S.open[o.id] != null).length; return `<button class="cell ic" data-act="unit" data-u="${esc(u)}">${sq('pencil', 'var(--purple)')}<div class="body"><div class="t">${esc(u)}</div><div class="s">${l.length} soru · ${d} çözüldü</div></div>${I('chevR', 'chev')}</button>`; }).join('')}</div>`;
+  /* ---------- açık uçlu ---------- */
+  const trMap = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u' };
+  const NUMW = [['on beş', '15'], ['onbeş', '15'], ['yüz', '100'], ['sıfır', '0'], ['bir', '1'], ['iki', '2'], ['üç', '3'], ['dört', '4'], ['beş', '5'], ['altı', '6'], ['yedi', '7'], ['sekiz', '8'], ['dokuz', '9'], ['on', '10'], ['yirmi', '20'], ['otuz', '30']];
+  function norm(x) {
+    let t = ' ' + String(x).toLocaleLowerCase('tr').replace(/[’'`´]/g, '') + ' ';
+    t = t.replace(/\btmk\b|\bm\.\s*|\bmadde(si)?\b/g, ' ');
+    NUMW.forEach(([w, n]) => { t = t.replace(new RegExp('(^|[^a-zçğıöşü])' + w + '(?=$|[^a-zçğıöşü])', 'g'), '$1' + n); });
+    return t.replace(/[çğıöşüâîû]/g, ch => trMap[ch]).replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function lev(a, b) { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+  function fbCheck(input, answers) {
+    const x = norm(input).replace(/ /g, ''); if (!x) return { ok: false };
+    for (const a of answers) { const y = norm(a).replace(/ /g, ''); if (x === y || (/^\d+$/.test(y) && x.replace(/(yil|ay|gun|yas\w*|kez|kisi)$/, '') === y)) return { ok: true }; }
+    for (const a of answers) {
+      const y = norm(a).replace(/ /g, '');
+      if (/^\d+$/.test(y)) continue;
+      if (y.length >= 5 && (x.startsWith(y) || y.startsWith(x)) && Math.abs(x.length - y.length) <= 3 && Math.min(x.length, y.length) >= 5) return { ok: true, near: x !== y };
+      const d = lev(x, y); if ((y.length >= 5 && d <= 1) || (y.length >= 9 && d <= 2)) return { ok: true, near: true };
     }
-    const o = g.qs[g.oi];
+    return { ok: false };
+  }
+  function renderOpen() {
+    const g = game, o = g.qs[g.oi];
     if (!o) { setTimeout(finish); return ''; }
-    const st = g.st;
-    let body = `<div class="qmeta"><span class="tag c" style="background:var(--c-iktisat)">${I('trend')} İktisat</span><span class="tag">${esc(o.t)}</span></div><div class="qtext" style="font-size:calc(19px * var(--fs))">${esc(o.q)}</div>`;
-    if (!st.show) body += `<textarea id="oa" placeholder="Cevabını buraya yaz (isteğe bağlı)…">${esc(st.txt || '')}</textarea><div style="height:100px"></div><div class="bottombar"><div><button class="btn" data-act="reveal">Örnek cevabı göster</button></div></div>`;
-    else body += (st.txt ? `<div class="gh">Senin cevabın</div><div class="card model" style="padding:14px 16px">${esc(st.txt)}</div>` : '') +
-      `<div class="gh">Örnek cevap</div><div class="card model" style="padding:14px 16px">${esc(o.a)}</div>
-      <div class="gh">Cevabında olanları işaretle</div><div class="group">${o.p.map((p, i) => `<button class="check ${st.chk[i] ? 'on' : ''}" data-act="chk" data-i="${i}"><span class="bx">${I('check')}</span><span>${esc(p)}</span></button>`).join('')}</div>
-      <div style="height:100px"></div><div class="bottombar"><div><button class="btn" data-act="opennext">Puanla ve devam et · ${st.chk.filter(Boolean).length}/${o.p.length}</button></div></div>`;
+    const st = g.ost, c = COURSE[o.d], W = o.w && o.w.length ? o.w : o.p.map(() => 1), tot = W.reduce((a, b) => a + b, 0);
+    const got = o.p.reduce((a, _, i) => a + (st.chk[i] ? W[i] : 0), 0);
+    let body = `<div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[o.d]}</span><span class="tag">${esc(o.t)}</span></div><div class="qtext case">${esc(o.q)}</div>`;
+    if (!st.show) body += `<div class="gh" style="margin-top:6px">Cevabın</div><textarea id="oa" class="exam" placeholder="Sınav kâğıdına yazar gibi yaz: tespit, ilgili madde, olaya uygulama, sonuç…">${esc(st.txt != null ? st.txt : (S.openTxt[o.id] || ''))}</textarea><div style="height:100px"></div><div class="bottombar"><div><button class="btn" data-act="reveal">Kontrol et</button></div></div>`;
+    else body += (st.txt ? `<div class="gh">Senin cevabın</div><div class="card model exam">${esc(st.txt)}</div>` : '') +
+      `<div class="gh">Puan noktaları · ${got}/${tot}</div><div class="group">${o.p.map((p, i) => `<button class="check ${st.chk[i] ? 'on' : ''}" data-act="chk" data-i="${i}"><span class="bx">${I('check')}</span><span>${esc(p)} <b class="pw">${W[i]}p</b>${st.auto && st.auto[i] ? ' <span class="autotag">metninde bulundu</span>' : ''}</span></button>`).join('')}</div>
+      <div class="gf">Uygulama, yazdığın metinde anahtar kavramları arayıp bazı noktaları önceden işaretledi. Son kontrol sende: dokunarak düzelt.</div>
+      <div class="gh">Örnek cevap</div><div class="card model exam">${esc(o.a)}</div>
+      <button class="btn gray" data-act="askhoca" style="margin-top:14px">${I('share')} Hocaya sor: cevabımı kopyala</button>
+      <div class="gf">Kopyaladığın metni sohbete yapıştır; cevabını bir hoca gibi puanlayıp eksiklerini söylerim.</div>
+      <div style="height:100px"></div><div class="bottombar"><div><button class="btn" data-act="opennext">Puanla ve devam et · ${pct(got, tot)} puan</button></div></div>`;
     return gtop(pct(g.oi, g.qs.length), `<div class="st">${g.oi + 1}/${g.qs.length}</div>`) + body;
+  }
+  function hocaText(o, txt) {
+    return `Aşağıdaki 1. sınıf hukuk sınavı sorusuna verdiğim cevabı bir hoca gibi 100 üzerinden puanla. Eksiklerimi, hatalarımı ve kanun maddelerini madde madde göster.\n\nDERS: ${COURSE[o.d].name} · ${o.t}\n\nSORU:\n${o.q}\n\nBENİM CEVABIM:\n${txt || '(boş)'}\n\nPUAN NOKTALARI:\n${o.p.map((p, i) => '- ' + p + ' (' + ((o.w && o.w[i]) || 1) + 'p)').join('\n')}\n\nÖRNEK CEVAP:\n${o.a}`;
+  }
+  async function copyText(t, okMsg) {
+    try { await navigator.clipboard.writeText(t); toast('check', 'var(--green)', okMsg); }
+    catch (e) { sheet(`<h3>Kopyala</h3><div class="sub2" style="margin-bottom:10px">Metni seçip kopyala.</div><textarea readonly style="min-height:200px">${esc(t)}</textarea><button class="btn" data-x style="margin-top:12px">Tamam</button>`); }
   }
 
   /* ---------- arayüz parçaları ---------- */
@@ -832,7 +1037,8 @@
     const d = e.target.closest('[data-exam]');
     if (d) { if (d.value) S.exams[d.dataset.exam] = d.value; else delete S.exams[d.dataset.exam]; save(); toast('calendar', 'var(--blue)', 'Vize tarihi kaydedildi'); }
   });
-  const NOTAP = new Set(['tpick', 'pick', 'tf', 'card', 'flip', 'toggle']);
+  document.addEventListener('input', e => { if (e.target.id === 'tlr' && game && game.mode === 'lesson') tlInput(+e.target.value); });
+  const NOTAP = new Set(['tpick', 'pick', 'tf', 'toggle', 'lpick', 'lsel', 'lbin', 'ltree', 'lcheck', 'fbw', 'fbcheck', 'chk']);
   document.addEventListener('click', e => {
     const goEl = e.target.closest('[data-go]');
     if (goEl) { haptic(6); sfx('tap'); go(goEl.dataset.go); return; }
@@ -851,8 +1057,26 @@
       case 'savenote': { const v = (document.getElementById('notetx') || {}).value || ''; if (v.trim()) S.notes[el.dataset.id] = v.trim().slice(0, 1000); else delete S.notes[el.dataset.id]; save(); toast('pencil', 'var(--purple)', v.trim() ? 'Not kaydedildi' : 'Not silindi'); setTimeout(() => { if (game && game.mode === 'test') repaint(true); }, 260); break; }
       case 'notetest': { const ids = Object.keys(S.notes).filter(id => ITEMS[id] && S.notes[id]); if (ids.length) startTest({ ids, cid: '', n: ids.length, mode: 'learn' }); break; }
       case 'coursetest': S.testPref = Object.assign(tp, { cid: el.dataset.c, t: '', mode: el.dataset.mode, n: el.dataset.mode === 'exam' ? 20 : tp.n, pick: 'smart' }); save(); go('#/test'); break;
-      case 'topictest': startTest({ cid: el.dataset.c, t: el.dataset.t, n: 10, mode: 'learn', pick: 'smart' }); break;
-      case 'wrongtest': { const ids = Object.keys(S.wrong).filter(id => ITEMS[id] && ITEMS[id].type === 'mcq' && (!el.dataset.c || ITEMS[id].d === el.dataset.c)); if (!ids.length) { startGame('tf', el.dataset.c); break; } startTest({ ids, cid: el.dataset.c, n: Math.min(40, ids.length), mode: 'learn' }); break; }
+      case 'topictest': game = null; startTest({ cid: el.dataset.c, t: el.dataset.t, n: 10, mode: 'learn', pick: 'smart' }); break;
+      case 'topictf': game = null; startGame('tf', el.dataset.c, el.dataset.t); break;
+      case 'topicfb': game = null; startGame('fb', el.dataset.c, el.dataset.t); break;
+      case 'ctab': S.ctab[el.dataset.c] = el.dataset.k; save(); haptic(6); { const v = $app.querySelector('.view'); const y = scrollY; v.className = 'view none'; v.innerHTML = renderCourse(el.dataset.c, true); scrollTo(0, Math.min(y, 120)); onScroll(); } break;
+      case 'lesson': startGame('lesson', null, null, el.dataset.id); break;
+      case 'openunit': startGame('open', el.dataset.c, el.dataset.u); break;
+      case 'srs': { const ids = dueIds(el.dataset.c || null); if (!ids.length) { toast('check', 'var(--green)', 'Bugün tekrar edecek soru kalmadı'); break; } startGame('mix', el.dataset.c || '', null, ids); break; }
+      case 'lpick': case 'lsel': case 'lbin': case 'ltree': case 'lcheck': case 'lnext': case 'lprev': if (g && g.mode === 'lesson') lessonAct(a, el); break;
+      case 'fbw': if (!g || g.answered) return; { const it = g.items[g.i]; g.typed = el.dataset.w; g.bankOn = true; const r = fbCheck(g.typed, it.q.a); g.near = false; answer(r.ok); } break;
+      case 'fbcheck': if (!g || g.answered) return; { const inp = document.getElementById('fbin'); const v = inp ? inp.value.trim() : ''; if (!v) { if (inp) { inp.focus(); inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); } return; } const it = g.items[g.i], r = fbCheck(v, it.q.a); g.typed = v; g.near = !!r.near; if (document.activeElement) document.activeElement.blur(); answer(r.ok); } break;
+      case 'fbbank': g.bankOn = true; repaint(true); break;
+      case 'report': { const id = el.dataset.id; if (S.reports[id]) delete S.reports[id]; else S.reports[id] = today(); save(); el.classList.toggle('on', !!S.reports[id]); el.innerHTML = I('flag') + (S.reports[id] ? ' Bildirildi' : ' Hata bildir'); toast('flag', 'var(--orange)', S.reports[id] ? 'Soru işaretlendi. Profil > Hata bildirimleri' : 'İşaret kaldırıldı'); break; }
+      case 'reports': { const ids = Object.keys(S.reports).filter(id => ITEMS[id]); const t = 'Mekteb-i Hukuk hata bildirimleri:\n\n' + ids.map(id => { const q = ITEMS[id]; return `[${id}] ${COURSE[q.d].name} · ${q.t}\n${q.q || q.s}`; }).join('\n\n'); sheet(`<h3>Hata bildirimleri</h3><div class="sub2" style="margin-bottom:10px">${ids.length} soru işaretli. Listeyi kopyalayıp sohbete yapıştır; inceleyip düzeltirim.</div><textarea readonly style="min-height:180px">${esc(t)}</textarea><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="btn gray" data-act="clearreports">Listeyi temizle</button><button class="btn" data-act="copyreports">Kopyala</button></div>`); break; }
+      case 'copyreports': { const ids = Object.keys(S.reports).filter(id => ITEMS[id]); copyText('Mekteb-i Hukuk hata bildirimleri:\n\n' + ids.map(id => { const q = ITEMS[id]; return `[${id}] ${COURSE[q.d].name} · ${q.t}\n${q.q || q.s}`; }).join('\n\n'), 'Liste kopyalandı'); break; }
+      case 'clearreports': S.reports = {}; save(); render(); break;
+      case 'askhoca': { const o = g.qs[g.oi]; copyText(hocaText(o, g.ost.txt), 'Kopyalandı. Sohbete yapıştır.'); break; }
+      case 'export': exportBackup(); break;
+      case 'import': { const f = document.getElementById('impf'); if (f) f.click(); break; }
+      case 'snoozeexp': S.expSnooze = today(); save(); render(); break;
+      case 'wrongtest': { const ids = Object.keys(S.wrong).filter(id => ITEMS[id] && (!el.dataset.c || ITEMS[id].d === el.dataset.c)); const mc = ids.filter(id => ITEMS[id].type === 'mcq'); if (mc.length === ids.length && ids.length) { startTest({ ids, cid: el.dataset.c, n: Math.min(40, ids.length), mode: 'learn' }); break; } if (ids.length) startGame('mix', el.dataset.c || '', null, ids); break; }
       case 'retrywrong': if (S.lastTest && S.lastTest.wrongIds.length) startTest({ ids: S.lastTest.wrongIds, cid: S.lastTest.cid, n: S.lastTest.wrongIds.length, mode: 'learn' }); break;
       case 'tpc': tp.cid = el.dataset.k; tp.t = ''; save(); refreshSetup(); break;
       case 'tpt': tp.t = el.dataset.k; save(); refreshSetup(); break;
@@ -884,21 +1108,14 @@
         else { stopTimer(); game = null; go(g && g.cid ? '#/c/' + g.cid : '#/'); }
         break;
       case 'quitdone': { const c = g && g.cid; game = null; go(c ? '#/c/' + c : '#/'); break; }
-      case 'again': { const m = g.mode, c = g.cid; game = null; lastDepth = 1; startGame(m, c); break; }
-      case 'flip': g.flip = !g.flip; haptic(6); sfx('flip'); repaint(); break;
-      case 'card': {
-        const k = g.cards.shift();
-        if (el.dataset.v === '1') { g.known++; S.cards[k.id] = (S.cards[k.id] || 0) + 1; S.xp += 3; g.xp += 3; beep(true); }
-        else { g.cards.splice(Math.min(g.cards.length, 3), 0, k); beep(false); }
-        g.flip = false; checkBadges(); save(); repaint(); flushBadge(300); break;
-      }
-      case 'unit': g.unit = el.dataset.u; g.qs = g.list.filter(o => o.t === g.unit); g.oi = 0; g.st = { show: false, chk: [] }; repaint(); scrollTo(0, 0); break;
-      case 'reveal': { const ta = document.getElementById('oa'); g.st.txt = ta ? ta.value.trim() : ''; g.st.show = true; repaint(); scrollTo(0, 0); break; }
-      case 'chk': g.st.chk[+el.dataset.i] = !g.st.chk[+el.dataset.i]; haptic(6); repaint(true); break;
-      case 'opennext': { const o = g.qs[g.oi], n = g.st.chk.filter(Boolean).length; S.open[o.id] = pct(n, o.p.length); g.xp += n * 4; S.xp += n * 4; save(); g.oi++; g.st = { show: false, chk: [] }; repaint(); scrollTo(0, 0); break; }
+      case 'again': { const m = g.mode, c = g.cid, t = g.topic; game = null; lastDepth = 1; startGame(m, c, t); break; }
+      case 'reveal': { const ta = document.getElementById('oa'), o = g.qs[g.oi]; const txt = ta ? ta.value.trim() : ''; g.ost.txt = txt; S.openTxt[o.id] = txt; const nt = ' ' + norm(txt) + ' '; g.ost.auto = {}; o.p.forEach((_, i) => { const kw = (o.k && o.k[i]) || []; if (txt && kw.some(k => { const nk = norm(k); return nk && nt.includes(nk.length <= 3 ? ' ' + nk + ' ' : nk); })) { g.ost.chk[i] = true; g.ost.auto[i] = true; } }); g.ost.show = true; save(); sfx('whoosh'); repaint(); scrollTo(0, 0); break; }
+      case 'chk': g.ost.chk[+el.dataset.i] = !g.ost.chk[+el.dataset.i]; haptic(6); sfx('select'); repaint(true); break;
+      case 'opennext': { const o = g.qs[g.oi], W = o.w && o.w.length ? o.w : o.p.map(() => 1), tot = W.reduce((a, b) => a + b, 0), got = o.p.reduce((a, _, i) => a + (g.ost.chk[i] ? W[i] : 0), 0); S.open[o.id] = pct(got, tot); g.xp += got * 3; S.xp += got * 3; save(); g.oi++; g.ost = { show: false, chk: [] }; if (g.oi >= g.qs.length) { finish(); break; } repaint(); scrollTo(0, 0); break; }
       /* profil */
       case 'toggle': S.settings[el.dataset.k] = !S.settings[el.dataset.k]; save(); el.classList.toggle('on'); haptic(8); sfx('toggle'); break;
       case 'theme': case 'style': case 'fs': S.settings[a] = el.dataset.k; save(); applyTheme(); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); haptic(6); break;
+      case 'fbmode': S.settings.fbBank = el.dataset.k === 'bank'; save(); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); haptic(6); break;
       case 'goal': S.goal = +el.dataset.k; save(); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); haptic(6); break;
       case 'savename': { S.name = document.getElementById('nm').value.trim().slice(0, 30); save(); if (document.activeElement) document.activeElement.blur(); render(); toast('check', 'var(--green)', 'Kaydedildi'); break; }
       case 'intro': onboarding(); break;
@@ -910,11 +1127,15 @@
   document.addEventListener('keydown', e => {
     if (e.target.id === 'nm' && e.key === 'Enter') { document.querySelector('[data-act=savename]').click(); return; }
     if (!game || location.hash !== '#/play' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if (game.mode === 'lesson') { if (e.key === 'Enter' || e.key === 'ArrowRight') { const b = $app.querySelector('[data-act=lnext]:not([disabled])'); if (b) b.click(); } return; }
     const k = '12345abcde'.indexOf(e.key.toLowerCase());
     if (k >= 0) { const b = $app.querySelectorAll('[data-act=pick],[data-act=tpick]')[k % 5]; if (b) { b.click(); return; } }
     if (e.key === 'ArrowRight') { const b = $app.querySelector('[data-act=tnext]'); if (b) b.click(); }
     if (e.key === 'ArrowLeft') { const b = $app.querySelector('[data-act=tprev]'); if (b) b.click(); }
     if (e.key === 'Enter') { const b = $app.querySelector('.sheet .btn, .bottombar .btn:last-child, .navbar2 .btn:last-child'); if (b) { e.preventDefault(); b.click(); } }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.id === 'fbin' && e.key === 'Enter') { e.preventDefault(); const b = $app.querySelector('[data-act=fbcheck]'); if (b) b.click(); }
   });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
