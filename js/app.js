@@ -87,7 +87,19 @@
       <circle class="ring-val" cx="50" cy="50" r="${r}" stroke-width="${stroke}" stroke="url(#${id})" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${off}"/></svg><div class="rv">${inner}</div></div>`;
   }
   const accentGrad = () => S.settings.style === 'ios' ? ['#5ac8fa', '#007aff'] : ['#c0606b', '#8c2f39'];
-  function animateRings() { requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.ring-val[data-off]').forEach(c => { c.style.strokeDashoffset = c.dataset.off; }))); }
+  function animateRings() {
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.ring-val[data-off]').forEach(c => { c.style.strokeDashoffset = c.dataset.off; })));
+    document.querySelectorAll('.result .rv b').forEach(b => {
+      const m = b.textContent.match(/^(%?)(\d+)$/); if (!m) return; const end = +m[2], pre = m[1]; if (!end) return;
+      const t0 = performance.now(), dur = 1150; let lastStep = -1;
+      (function f(now) { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3), v = Math.round(end * e); b.textContent = pre + v; const st = Math.floor(e * 10); if (st !== lastStep) { lastStep = st; if (k < 1) { sfx('count'); haptic(3); } } if (k < 1) requestAnimationFrame(f); })(t0);
+    });
+  }
+  function stampIt(text, big) {
+    const host = document.querySelector('.result .ringwrap'); if (!host) return;
+    const el = document.createElement('div'); el.className = 'stamp' + (big ? ' big' : ''); el.innerHTML = `<span>${text}</span>`;
+    host.appendChild(el); setTimeout(() => { sfx('stamp'); haptic([18, 30, 10]); }, 260);
+  }
 
   /* ses + dokunsal */
   const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -140,6 +152,8 @@
     flip() { const t = actx.currentTime; noise(t, .14, { ft: 'highpass', f: 1200, to: 5000, v: .07, a: .03 }); noise(t + .1, .02, { f: 2600, v: .1 }); },
     win() { const t = actx.currentTime; [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => { tone(f, t + i * .085, .7, { v: .085, rev: .6 }); tone(f * 2, t + i * .085, .3, { v: .02, type: 'triangle' }); }); },
     level() { const t = actx.currentTime; [1318.5, 1568, 1975.5, 2637, 3136].forEach((f, i) => tone(f, t + i * .055, .5, { v: .05, rev: .8 })); noise(t, .6, { ft: 'highpass', f: 6000, v: .03, a: .2, rev: .5 }); },
+    stamp() { const t = actx.currentTime; tone(92, t, .22, { to: 48, v: .32 }); noise(t, .09, { ft: 'lowpass', f: 900, v: .38 }); noise(t + .01, .05, { f: 2400, q: 1.2, v: .07 }); },
+    count() { const t = actx.currentTime; noise(t, .008, { f: 3200, q: 8, v: .16 }); tone(2100, t, .018, { v: .02 }); },
     timeup() { const t = actx.currentTime; [784, 659.25, 523.25].forEach((f, i) => tone(f, t + i * .16, .4, { v: .1, type: 'triangle', rev: .3 })); }
   };
   function sfx(name, ...a) { if (!S.settings.sound) return; try { ac(); SFX[name](...a); } catch (e) { } }
@@ -576,7 +590,8 @@
   }
   function renderTestResult() {
     const g = game, n = g.items.length, p = pct(g.ok, n);
-    const grad = p >= 85 ? ['#5ad97a', '#2f7a4c'] : p >= 60 ? accentGrad() : ['#e0a24f', '#b5761c'];
+    const paper = S.settings.style === 'paper';
+    const grad = paper ? (p >= 85 ? ['#a3303f', '#5a0f1b'] : p >= 60 ? ['#d6ad62', '#a77a2c'] : ['#cf7b48', '#9a4a24']) : (p >= 85 ? ['#5ad97a', '#2f7a4c'] : p >= 60 ? accentGrad() : ['#e0a24f', '#b5761c']);
     const title = p >= 85 ? 'Muhteşem!' : p >= 70 ? 'Çok iyi' : p >= 50 ? 'İyi gidiyorsun' : 'Biraz daha tekrar';
     const topics = {}; g.items.forEach((it, i) => { const t = it.q.t; topics[t] = topics[t] || { ok: 0, bad: 0, e: 0 }; const a = g.ans[i]; if (a === undefined) topics[t].e++; else if (a === it.q.a) topics[t].ok++; else topics[t].bad++; });
     const tb = Object.entries(topics).sort((a, b) => pct(a[1].ok, a[1].ok + a[1].bad + a[1].e) - pct(b[1].ok, b[1].ok + b[1].bad + b[1].e)).map(([t, v]) => { const tot = v.ok + v.bad + v.e; return `<div class="tb"><div class="h"><b style="font-weight:500">${esc(t)}</b><span>${v.ok}/${tot} · %${pct(v.ok, tot)}</span></div><div class="bar"><i style="width:${v.ok / tot * 100}%;background:var(--green)"></i><i style="width:${v.bad / tot * 100}%;background:var(--red)"></i></div></div>`; }).join('');
@@ -776,8 +791,9 @@
     g.done = true;
     if (location.hash === '#/play') {
       const v = $app.querySelector('.view'); v.className = 'view fade'; v.innerHTML = renderResult();
-      window.scrollTo(0, 0); animateRings(); flushBadge(900);
+      window.scrollTo(0, 0); animateRings(); flushBadge(1900);
       const total = g.ok + g.bad;
+      { const pp = g.mode === 'lesson' ? pct(g.score, g.max) : g.mode === 'open' ? null : pct(g.ok, total); const okk = g.mode === 'lesson' || g.mode === 'open' || (pp != null && pp >= 60) || (g.mode === 'blitz' && g.ok > (g.prevBest || 0)) || (g.mode === 'survive' && g.ok >= 7); if (okk && total + (g.max || 0) > 0 || g.mode === 'open') setTimeout(() => stampIt(pp != null && pp >= 85 ? 'TAKDİR' : 'TAMAM', pp != null && pp >= 85), 1250); }
       if ((total >= 5 && pct(g.ok, total) >= 85) || (g.mode === 'blitz' && g.ok > g.prevBest && g.ok >= 5) || (g.mode === 'lesson' && g.max && g.score / g.max >= .7)) { setTimeout(confetti, 450); setTimeout(() => sfx('win'), 380); }
     }
   }
@@ -811,12 +827,13 @@
     const g = game, L = g.L, step = L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {}), c = COURSE[L.d];
     const last = g.si === L.steps.length - 1, done = stepDone(step.k, st);
     const h = step.h ? `<div class="lh">${esc(step.h)}</div>` : '';
-    const optBtn = (o, i, act, extra = '') => { const tried = st.tried && st.tried.includes(i); const cls = tried ? (o.ok ? 'ok' : 'bad') : ''; return `<button class="opt ${cls}${extra}" data-act="${act}" data-i="${i}" ${tried || (st.done && !['olay'].includes(step.k)) ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb || '')}</div>` : ''}`; };
+    const ord = (key, n) => { st.ord = st.ord || {}; return st.ord[key] || (st.ord[key] = shuffle([...Array(n).keys()])); };
+    const optBtn = (o, i, act, extra = '', pos = i) => { const tried = st.tried && st.tried.includes(i); const cls = tried ? (o.ok ? 'ok' : 'bad') : ''; return `<button class="opt ${cls}${extra}" data-act="${act}" data-i="${i}" ${tried || (st.done && !['olay'].includes(step.k)) ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(pos)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb || '')}</div>` : ''}`; };
     let b = '';
     switch (step.k) {
-      case 'olay': b = `${h}<div class="qtext case">${esc(step.text)}<span class="ask">${esc(step.ask)}</span></div><div class="opts">${step.opts.map((o, i) => optBtn(o, i, 'lpick')).join('')}</div>`; break;
+      case 'olay': b = `${h}<div class="qtext case">${esc(step.text)}<span class="ask">${esc(step.ask)}</span></div><div class="opts">${ord('m', step.opts.length).map((i, pos) => optBtn(step.opts[i], i, 'lpick', '', pos)).join('')}</div>`; break;
       case 'read': b = `${h}<div class="lread">${md(step.text)}</div>`; break;
-      case 'mcq': b = `${h || '<div class="lh">Hemen dene</div>'}<div class="qtext">${esc(step.q)}</div><div class="opts">${step.opts.map((o, i) => optBtn(o, i, 'lpick')).join('')}</div>`; break;
+      case 'mcq': b = `${h || '<div class="lh">Hemen dene</div>'}<div class="qtext">${esc(step.q)}</div><div class="opts">${ord('m', step.opts.length).map((i, pos) => optBtn(step.opts[i], i, 'lpick', '', pos)).join('')}</div>`; break;
       case 'sort': {
         const placed = st.placed || {};
         const left = step.items.map((it, i) => i).filter(i => placed[i] === undefined);
@@ -839,7 +856,7 @@
         const k = st.k || 0;
         b = `${h}<div class="qtext case">${esc(step.text)}</div>` + step.steps.slice(0, k + 1).map((q, j) => {
           const s2 = (st.s && st.s[j]) || { tried: [] };
-          return `<div class="tstep"><div class="ta">${esc(q.ask)}</div><div class="opts">${q.opts.map((o, i) => { const tried = s2.tried.includes(i); return `<button class="opt sm ${tried ? (o.ok ? 'ok' : 'bad') : ''}" data-act="ltree" data-j="${j}" data-i="${i}" ${tried || s2.ok ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div></div>`;
+          return `<div class="tstep"><div class="ta">${esc(q.ask)}</div><div class="opts">${ord('t' + j, q.opts.length).map((i, pos) => { const o = q.opts[i]; const tried = s2.tried.includes(i); return `<button class="opt sm ${tried ? (o.ok ? 'ok' : 'bad') : ''}" data-act="ltree" data-j="${j}" data-i="${i}" ${tried || s2.ok ? 'disabled' : ''}><span class="k">${tried ? I(o.ok ? 'check' : 'x') : L_(pos)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div></div>`;
         }).join('') + (st.done ? `<div class="tip" style="margin-top:14px"><b>${I('scale')} Sonuç</b>${esc(step.result)}</div>` : '');
         break;
       }
@@ -847,7 +864,7 @@
       case 'hook': b = `${h}<div class="hooks">${step.items.map(x => `<div class="hk">${I('bulb')}<span>${md(x).replace(/^<p>|<\/p>$/g, '')}</span></div>`).join('')}</div>`; break;
       case 'check': {
         const k = st.k || 0, q = step.qs[Math.min(k, step.qs.length - 1)], s2 = (st.s && st.s[k]) || { tried: [] };
-        b = `${h}<div class="sub2" style="margin-bottom:6px">Soru ${Math.min(k + 1, step.qs.length)} / ${step.qs.length}</div><div class="qtext">${esc(q.q)}</div><div class="opts">${q.opts.map((o, i) => { const tried = s2.tried.includes(i), show = s2.ans !== undefined && (tried || o.ok); return `<button class="opt ${show ? (o.ok ? 'ok' : 'bad') : ''}" data-act="lcheck" data-i="${i}" ${s2.ans !== undefined ? 'disabled' : ''}><span class="k">${show ? I(o.ok ? 'check' : 'x') : L_(i)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div>`;
+        b = `${h}<div class="sub2" style="margin-bottom:6px">Soru ${Math.min(k + 1, step.qs.length)} / ${step.qs.length}</div><div class="qtext">${esc(q.q)}</div><div class="opts">${ord('c' + k, q.opts.length).map((i, pos) => { const o = q.opts[i]; const tried = s2.tried.includes(i), show = s2.ans !== undefined && (tried || o.ok); return `<button class="opt ${show ? (o.ok ? 'ok' : 'bad') : ''}" data-act="lcheck" data-i="${i}" ${s2.ans !== undefined ? 'disabled' : ''}><span class="k">${show ? I(o.ok ? 'check' : 'x') : L_(pos)}</span><span>${esc(o.t)}</span></button>${tried ? `<div class="lfb ${o.ok ? 'ok' : 'bad'}">${esc(o.fb)}</div>` : ''}`; }).join('')}</div>`;
         break;
       }
     }
@@ -874,7 +891,7 @@
     } else if (a === 'ltree') {
       const j = +el.dataset.j, i = +el.dataset.i, o = step.steps[j].opts[i]; st.s = st.s || {}; const s2 = st.s[j] || (st.s[j] = { tried: [] });
       if (s2.ok || s2.tried.includes(i)) return; firstTry(s2.tried, o.ok); s2.tried.push(i); beep(!!o.ok);
-      if (o.ok) { s2.ok = true; if (j === step.steps.length - 1) st.done = true; else st.k = j + 1; }
+      if (o.ok) { s2.ok = true; if (j === step.steps.length - 1) st.done = true; else st.k = j + 1; setTimeout(() => { const el2 = st.done ? document.querySelector('.lesson-step .tip') : [...document.querySelectorAll('.tstep')].pop(); if (el2) el2.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); }
     } else if (a === 'lcheck') {
       const k = st.k || 0, q = step.qs[k], i = +el.dataset.i; st.s = st.s || {}; const s2 = st.s[k] || (st.s[k] = { tried: [] });
       if (s2.ans !== undefined) return; s2.ans = i; s2.tried.push(i); g.max++; if (q.opts[i].ok) g.score++; beep(!!q.opts[i].ok);
@@ -977,13 +994,13 @@
     const cv = document.createElement('canvas'); cv.className = 'confetti'; document.body.appendChild(cv);
     const dpr = window.devicePixelRatio || 1, W = innerWidth, H = innerHeight; cv.width = W * dpr; cv.height = H * dpr;
     const x = cv.getContext('2d'); x.scale(dpr, dpr);
-    const cols = S.settings.style === 'paper' ? ['#8c2f39', '#b5761c', '#3f5e8c', '#2f7a4c', '#c9971c', '#6f4a8a'] : ['#007aff', '#34c759', '#ff9500', '#ff2d55', '#af52de', '#ffcc00'];
+    const cols = S.settings.style === 'paper' ? ['#6e1423', '#8e2433', '#b08d57', '#d6b77a', '#f3e6c9', '#4a0e18', '#c9a46a'] : ['#007aff', '#34c759', '#ff9500', '#ff2d55', '#af52de', '#ffcc00'];
     const ps = Array.from({ length: 140 }, () => ({ x: W / 2 + (Math.random() - .5) * 80, y: H * .35, vx: (Math.random() - .5) * 13, vy: -Math.random() * 13 - 5, r: Math.random() * 6 + 4, c: pick(cols), a: Math.random() * 6, va: (Math.random() - .5) * .3 }));
     let f = 0;
     (function loop() {
       x.clearRect(0, 0, W, H);
-      ps.forEach(p => { p.vy += .35; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.a += p.va; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.globalAlpha = Math.max(0, 1 - f / 140); x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); });
-      if (++f < 140) requestAnimationFrame(loop); else cv.remove();
+      ps.forEach(p => { p.vy = Math.min(p.vy + .3, 4.2); p.vx *= .982; p.x += p.vx + Math.sin((f + p.a * 20) / 9) * .9; p.y += p.vy; p.a += p.va; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.scale(1, Math.cos(f / 6 + p.a)); x.fillStyle = p.c; x.globalAlpha = Math.max(0, 1 - f / 190); x.fillRect(-p.r / 2, -p.r / 3, p.r, p.r * .66); x.restore(); });
+      if (++f < 190) requestAnimationFrame(loop); else cv.remove();
     })();
   }
 

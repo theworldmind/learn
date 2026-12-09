@@ -627,3 +627,15 @@ textarea.exam{min-height:260px;background-image:repeating-linear-gradient(transp
 :root[data-theme^=paper] body{background-color:var(--bg)}
 :root[data-theme=paper-light] .card,:root[data-theme=paper-light] .group{box-shadow:var(--shadow),inset 0 0 0 .5px var(--sep)}
 :root[data-theme=paper-light] .wm{border-bottom:1px solid var(--gold);padding-bottom:5px}
+
+/* ---------- v13: mühür, ibreler, bordo ders renkleri ---------- */
+:root[data-theme=paper-light]{--c-medeni:#6e1423;--c-giris:#8a4a2c;--c-anayasa:#4f1a2b;--c-roma:#9a6b26;--c-iktisat:#4d5f2c;--c-siyasi:#5b3a29;--c-felsefe:#5a4060}
+.result .ringwrap{position:relative}
+.stamp{position:absolute;right:-74px;bottom:-6px;pointer-events:none;animation:stampIn .42s cubic-bezier(.2,1.6,.4,1) both}
+.stamp span{display:block;font-family:"Mekteb Cardo",var(--serif);font-size:22px;letter-spacing:.14em;color:var(--blue);border:3.5px double var(--blue);border-radius:10px;padding:6px 14px 4px;transform:rotate(-14deg);background:color-mix(in srgb,var(--bg) 70%,transparent);opacity:.92;mix-blend-mode:multiply;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 30%,transparent)}
+.stamp.big span{font-size:25px}
+@keyframes stampIn{0%{transform:scale(2.4);opacity:0}60%{opacity:1}100%{transform:scale(1);opacity:1}}
+.pbar i{transform-origin:left;animation:barGrow 1s var(--ease) both}
+.group .cell:nth-child(2) .pbar i{animation-delay:.06s}.group .cell:nth-child(3) .pbar i{animation-delay:.12s}.group .cell:nth-child(4) .pbar i{animation-delay:.18s}.group .cell:nth-child(5) .pbar i{animation-delay:.24s}.group .cell:nth-child(n+6) .pbar i{animation-delay:.3s}
+@keyframes barGrow{from{transform:scaleX(0)}}
+.gtop .bar i,.gtop .pbar i{transition:width .5s var(--ease)}
