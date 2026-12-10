@@ -8,10 +8,10 @@
   const I = (n, extra) => `<svg class="i${extra ? ' ' + extra : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n] || P.info}"/></svg>`;
 
   /* ---------- dersler ---------- */
-  const STYLE = { medeni: 'scale', giris: 'cap', anayasa: 'columns', roma: 'laurel', iktisat: 'trend' };
+  const STYLE = { medeni: 'scale', giris: 'cap', anayasa: 'columns', roma: 'laurel', iktisat: 'trend', siyasi: 'globe', felsefe: 'bulb' };
   D.courses.forEach(c => { c.i = STYLE[c.id] || 'book'; c.c = `var(--c-${c.id})`; });
   const COURSE = Object.fromEntries(D.courses.map(c => [c.id, c]));
-  const SHORT = { medeni: 'Medeni', giris: 'Giriş', anayasa: 'Anayasa', roma: 'Roma', iktisat: 'İktisat' };
+  const SHORT = { medeni: 'Medeni', giris: 'Giriş', anayasa: 'Anayasa', roma: 'Roma', iktisat: 'İktisat', siyasi: 'Siyasi T.', felsefe: 'Felsefe' };
   const ITEMS = {};
   D.mcq.forEach(q => ITEMS[q.id] = Object.assign({ type: 'mcq' }, q));
   D.tf.forEach(q => ITEMS[q.id] = Object.assign({ type: 'tf' }, q));
