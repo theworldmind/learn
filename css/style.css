@@ -669,3 +669,8 @@ textarea.exam{min-height:260px;background-image:repeating-linear-gradient(transp
 .opts.gopts .opt{flex-direction:column;align-items:stretch;padding:8px}
 .opts.gopts .opt .row1{flex-direction:column;align-items:stretch}
 .opts.gopts .opt .k{align-self:flex-start}
+
+.oseq{display:flex;flex-direction:column;gap:7px;border-left:2px solid var(--gold);padding-left:14px;margin-left:10px}
+.oit{display:flex;gap:9px;align-items:baseline;font-size:15px;line-height:1.35;animation:pop .35s var(--ease)}
+.oit .on2{min-width:22px;height:22px;border-radius:11px;background:var(--blue);color:#f9f1df;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:-26px;flex-shrink:0}
+.oit .oy{font-weight:700;color:var(--blue);white-space:nowrap}

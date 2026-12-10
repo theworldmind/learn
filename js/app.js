@@ -843,6 +843,14 @@
           <div class="bins">${step.bins.map((bn, k) => `<button class="bin ${st.sel !== undefined ? 'ready' : ''}" data-act="lbin" data-k="${k}"><b>${esc(bn)}</b>${step.items.map((it, i) => placed[i] === k ? `<span class="pl">${I('check')} ${esc(it.t)}</span>` : '').join('')}</button>`).join('')}</div>`;
         break;
       }
+      case 'order': {
+        const seq = st.seq || [], left = ord('o', step.items.length).filter(i => !seq.includes(i));
+        b = `${h}<div class="sub2" style="margin-bottom:12px">${esc(step.q)}</div>
+          <div class="oseq">${seq.map((i, n) => `<div class="oit"><span class="on2">${n + 1}</span><span class="oy">${esc(step.items[i].y || '')}</span><span>${esc(step.items[i].t)}</span></div>`).join('') || '<div class="tiny" style="padding:6px 2px">İlk olayı seç.</div>'}</div>
+          ${st.msg ? `<div class="lfb ${st.msgOk ? 'ok' : 'bad'}" style="margin:10px 0">${esc(st.msg)}</div>` : ''}
+          <div class="pool" style="margin-top:12px">${left.map(i => `<button class="chipc ${st.wrong === i ? 'shake' : ''}" data-act="lord" data-i="${i}">${esc(step.items[i].t)}</button>`).join('') || `<div class="tiny" style="padding:8px">${I('check')} Sıra tamam.</div>`}</div>`;
+        break;
+      }
       case 'timeline': {
         const v = st.v || 0;
         b = `${h}<div class="sub2" style="margin-bottom:14px">${esc(step.q)}</div>
@@ -954,6 +962,13 @@
       if (step.k === 'olay') { if (st.done) return; st.tried.push(i); if (!o.ok) { const ci = step.opts.findIndex(x => x.ok); if (ci >= 0 && !st.tried.includes(ci)) st.tried.push(ci); } st.done = true; sfx(o.ok ? 'ok' : 'select'); haptic(8); }
       else { if (st.done || st.tried.includes(i)) return; firstTry(st.tried, o.ok); st.tried.push(i); beep(!!o.ok); if (o.ok) st.done = true; }
     } else if (a === 'lsel') { st.sel = +el.dataset.i; st.wrong = undefined; haptic(6); sfx('select'); }
+    else if (a === 'lord') {
+      const i = +el.dataset.i; st.seq = st.seq || []; st.miss = st.miss || {}; if (st.done || st.seq.includes(i)) return;
+      const want = st.seq.length, ok = i === want;
+      if (!(want in st.miss)) { g.max++; if (ok) g.score++; }
+      if (ok) { st.seq.push(i); st.wrong = undefined; st.msg = step.items[i].fb || ''; st.msgOk = true; beep(true); if (st.seq.length === step.items.length) st.done = true; }
+      else { st.miss[want] = 1; st.wrong = i; st.msg = 'Daha önce gelen bir olay var.' + (step.items[i].y ? ` Bu olayın tarihi: ${step.items[i].y}.` : ''); st.msgOk = false; beep(false); }
+    }
     else if (a === 'lbin') {
       if (st.sel === undefined) return; const k = +el.dataset.k, it = step.items[st.sel]; st.placed = st.placed || {}; st.miss = st.miss || {};
       if (!(st.sel in st.miss)) { g.max++; if (it.b === k) g.score++; }
@@ -1163,7 +1178,7 @@
       case 'openunit': startGame('open', el.dataset.c, el.dataset.u); break;
       case 'srs': { const ids = dueIds(el.dataset.c || null); if (!ids.length) { toast('check', 'var(--green)', 'Bugün tekrar edecek soru kalmadı'); break; } startGame('mix', el.dataset.c || '', null, ids); break; }
       case 'dhm': if (g && g.mode === 'lesson') { const st = g.st[g.si]; st.m = el.dataset.k; el.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === el)); sfx('select'); dhUpdate(); } break;
-      case 'lpick': case 'lsel': case 'lbin': case 'ltree': case 'lcheck': case 'lnext': case 'lprev': if (g && g.mode === 'lesson') lessonAct(a, el); break;
+      case 'lpick': case 'lsel': case 'lord': case 'lbin': case 'ltree': case 'lcheck': case 'lnext': case 'lprev': if (g && g.mode === 'lesson') lessonAct(a, el); break;
       case 'fbw': if (!g || g.answered) return; { const it = g.items[g.i]; g.typed = el.dataset.w; g.bankOn = true; const r = fbCheck(g.typed, it.q.a); g.near = false; answer(r.ok); } break;
       case 'fbcheck': if (!g || g.answered) return; { const inp = document.getElementById('fbin'); const v = inp ? inp.value.trim() : ''; if (!v) { if (inp) { inp.focus(); inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); } return; } const it = g.items[g.i], r = fbCheck(v, it.q.a); g.typed = v; g.near = !!r.near; if (document.activeElement) document.activeElement.blur(); answer(r.ok); } break;
       case 'fbbank': g.bankOn = true; repaint(true); break;
