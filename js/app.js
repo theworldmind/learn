@@ -217,7 +217,7 @@
 
   /* ---------- yönlendirme ---------- */
   let game = null, lastDepth = 0, lastTab = 'home';
-  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel')) ? 2 : h.startsWith('#/c/') ? 1 : 0;
+  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel') || h.startsWith('#/ozet')) ? 2 : h.startsWith('#/c/') ? 1 : 0;
   function go(h) { if (location.hash === h || (!location.hash && h === '#/')) render(); else location.hash = h; }
   window.addEventListener('hashchange', () => { if (game && location.hash !== '#/play') { stopTimer(); game = null; } render(); });
 
@@ -233,6 +233,7 @@
     } else {
       $tab.classList.remove('hide');
       if (parts[0] === 'c' && COURSE[parts[1]]) html = renderCourse(parts[1]);
+      else if (parts[0] === 'ozet' && COURSE[parts[1]]) { html = renderSummary(parts[1]); tab = null; }
       else if (parts[0] === 'test') { html = renderTestSetup(); tab = null; }
       else if (parts[0] === 'duel') { html = renderDuelIntro(parts); tab = null; }
       else if (parts[0] === 'review') { tab = 'review'; html = renderReview(); }
@@ -358,6 +359,25 @@
   }
 
   const topicsOf = cid => { const seen = []; allItems(cid).forEach(q => { if (q.t && q.t !== 'Karma' && !seen.includes(q.t)) seen.push(q.t); }); return seen; };
+  function renderSummary(cid) {
+    const c = COURSE[cid];
+    const lessons = D.lessons.filter(l => l.d === cid);
+    const weak = t => courseItems(cid).filter(q => q.t === t && S.wrong[q.id]).length;
+    const secs = topicsOf(cid).map((t, n) => {
+      const tips = [...new Set(D.mcq.filter(q => q.d === cid && q.t === t && q.tip).map(q => q.tip))];
+      const hooks = lessons.filter(l => l.t === t || (l.ts || []).includes(t)).flatMap(l => l.steps.filter(x => x.k === 'hook').flatMap(x => x.items));
+      if (!tips.length && !hooks.length) return '';
+      const w = weak(t);
+      return `<div class="sumsec"><div class="sumh"><span class="sumn">${n + 1}</span><b>${esc(t)}</b>${w ? `<span class="sumw">${w} yanlış</span>` : ''}</div>
+        ${hooks.length ? `<div class="hooks">${[...new Set(hooks)].map(x => `<div class="hk">${I('bulb')}<span>${md(x).replace(/^<p>|<\/p>$/g, '')}</span></div>`).join('')}</div>` : ''}
+        <ul class="sumlist">${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        <button class="pillbtn" data-act="topictest" data-c="${cid}" data-t="${esc(t)}">${I('play')} Bu konudan 10 soru</button></div>`;
+    }).join('');
+    return nav('Son gece', `<button class="nbtn" data-go="#/c/${cid}">${I('chevL')}${esc(SHORT[cid] || c.name)}</button>`) + `<div class="rise">
+      <div style="display:flex;gap:14px;align-items:center;margin:4px 0 10px">${sq('moon', c.c, 'lg')}<div><div class="large" style="font-size:28px">Son gece özeti</div><div class="sub2">${esc(c.name)} · konu sırasıyla bütün ezber noktaları</div></div></div>
+      <div class="gf" style="margin:0 4px 6px">Sınavdan önceki gece bir kez baştan sona oku. Yanlış yaptığın konular kırmızı etiketle işaretli; oradan hemen 10 soru çözebilirsin.</div>
+      ${secs}</div>`;
+  }
   function renderCourse(cid, still) {
     const c = COURSE[cid], all = courseItems(cid), every = allItems(cid);
     const lessons = D.lessons.filter(l => l.d === cid), opens = D.open.filter(o => o.d === cid);
@@ -370,7 +390,8 @@
     if (tab === 'learn') {
       const lt = lessons.map(l => { const st = S.lessons[l.id]; return `<button class="cell ic lesson" data-act="lesson" data-id="${l.id}">${sq(st ? 'check' : 'cap', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${esc(l.title)}</div><div class="s">${l.steps.length} adım · ~${l.min || 6} dk${st ? ' · tamamlandı' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
       const covered = new Set(lessons.flatMap(l => [l.t].concat(l.ts || []))); const rest = topicsOf(cid).filter(t => !covered.has(t));
-      body = `<div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
+      body = `<button class="card press sumcard" data-go="#/ozet/${cid}">${sq('moon', c.c)}<div><b>Son gece özeti</b><span>Bütün konuların ezber noktaları tek sayfada · ${new Set(D.mcq.filter(q => q.d === cid && q.tip).map(q => q.tip)).size} not</span></div>${I('chevR', 'chev')}</button>
+        <div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
         ${lt ? `<div><div class="gh">Dersler</div><div class="group">${lt}</div></div>` : ''}
         ${rest.length ? `<div><div class="gh">Hazırlanıyor · ${rest.length} konu</div><div class="group">${rest.map(t => `<div class="cell soon"><div class="body"><div class="t">${esc(t)}</div></div><span class="tiny">yakında</span></div>`).join('')}</div><div class="gf">Bu konuların etkileşimli dersleri sıradaki güncellemelerde gelecek. Şimdilik Test bölümünden çalışabilirsin.</div></div>` : ''}`;
     } else if (tab === 'test') {
