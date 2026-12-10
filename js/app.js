@@ -217,7 +217,7 @@
 
   /* ---------- yönlendirme ---------- */
   let game = null, lastDepth = 0, lastTab = 'home';
-  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel') || h.startsWith('#/ozet')) ? 2 : h.startsWith('#/c/') ? 1 : 0;
+  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel') || h.startsWith('#/ozet')) ? 2 : h.startsWith('#/c/') ? (h.split('/').length > 3 ? 2 : 1) : 0;
   function go(h) { if (location.hash === h || (!location.hash && h === '#/')) render(); else location.hash = h; }
   window.addEventListener('hashchange', () => { if (game && location.hash !== '#/play') { stopTimer(); game = null; } render(); });
 
@@ -232,7 +232,7 @@
       $tab.classList.add('hide'); html = renderGame(); tab = null;
     } else {
       $tab.classList.remove('hide');
-      if (parts[0] === 'c' && COURSE[parts[1]]) html = renderCourse(parts[1]);
+      if (parts[0] === 'c' && COURSE[parts[1]]) html = ['learn', 'test', 'open'].includes(parts[2]) ? renderCourse(parts[1], parts[2]) : renderHub(parts[1]);
       else if (parts[0] === 'ozet' && COURSE[parts[1]]) { html = renderSummary(parts[1]); tab = null; }
       else if (parts[0] === 'test') { html = renderTestSetup(); tab = null; }
       else if (parts[0] === 'duel') { html = renderDuelIntro(parts); tab = null; }
@@ -324,8 +324,12 @@
     const last = S.lastTest && (!S.lastTest.cid || COURSE[S.lastTest.cid]) ? S.lastTest : null;
     const lastCard = last ? `<div><div class="gh">Son test</div><div class="group"><div class="cell ic">${sq('doc', last.cid ? COURSE[last.cid].c : 'var(--blue)')}<div class="body"><div class="t">${esc(last.cid ? COURSE[last.cid].name : 'Karma test')} · %${pct(last.ok, last.total)}</div><div class="s">${last.ok}/${last.total} doğru · ${last.mode === 'exam' ? 'Sınav modu' : 'Öğrenme modu'} · ${new Date(last.at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}</div></div>${last.wrongIds && last.wrongIds.length ? `<button class="pillbtn" data-act="retrywrong">Yanlışlar ${last.wrongIds.length}</button>` : ''}</div></div></div>` : '';
     const courses = D.courses.map(c => {
-      const l = allItems(c.id), m = mastery(l);
-      return `<button class="cell ic lgi" data-go="#/c/${c.id}">${sq(c.i, c.c, 'lg')}<div class="body"><div class="t">${esc(c.name)}</div><div class="s">%${m} hâkimiyet · ${l.length} soru</div><div class="pbar"><i style="width:${m}%;background:${c.c}"></i></div></div>${I('chevR', 'chev')}</button>`;
+      const h = hubStats(c.id), ex = S.exams[c.id], days = ex && ex >= today() ? Math.round((new Date(ex) - new Date(today())) / 864e5) : null;
+      return `<button class="dcard press" data-go="#/c/${c.id}" style="--cc:${c.c}">
+        <div class="dtop">${sq(c.i, c.c, 'lg')}${days != null ? `<span class="dexam">${days === 0 ? 'bugün' : days + ' gün'}</span>` : ''}</div>
+        <b>${esc(c.name)}</b>
+        <span class="dmeta">${h.lessons.length} ders · ${h.mc + h.tf + h.fb} soru · ${h.opens.length} klasik</span>
+        <div class="dbar"><div class="pbar"><i style="width:${h.m}%;background:${c.c}"></i></div><em>%${h.m}</em></div></button>`;
     }).join('');
     const bankN = D.mcq.length, unseen = D.mcq.filter(q => !S.perQ[q.id]).length;
     const bank = S.bankSeen !== bankN ? `<div class="card bank rise">${sq('sparkle', 'var(--blue)', 'lg')}<div class="body"><b>Soru bankası büyüdü</b><span>Toplam ${bankN.toLocaleString('tr-TR')} test sorusu · ${unseen.toLocaleString('tr-TR')} tanesini henüz görmedin</span><div class="row2"><button class="btn" data-act="newtest" data-c="" style="height:38px;font-size:15px">Yeni sorulardan test</button><button class="btn gray" data-act="bankok" style="height:38px;font-size:15px;width:auto;padding:0 16px">Tamam</button></div></div></div>` : '';
@@ -341,7 +345,9 @@
     return nav('Bugün', '<div class="wm">Mekteb-i Hukuk</div>', `<button class="avatar" data-go="#/profile" aria-label="Profil">${esc(initial())}</button>`) + `
     <div class="rise">
       <div><div class="large">${S.name ? greet + ', ' + esc(firstName()) : 'Bugün'}</div><div class="subhead">${esc(date.charAt(0).toLocaleUpperCase('tr') + date.slice(1))}</div></div>
-      ${ins}${srsCard}${count}${bank}${expCard}
+      ${ins}
+      <div><div class="gh big" style="margin-top:4px">Derslerim</div><div class="dgrid">${courses}</div></div>
+      ${srsCard}${count}${bank}${expCard}
       <div><button class="feature press" data-act="quicktest">${I('doc', 'glyph')}<div class="eyebrow">Test</div><h3>Teste başla</h3><p>${esc(tcourse)} · ${tp.n} soru · ${tp.mode === 'exam' ? 'sınav modu' : 'her sorudan sonra şık şık çözüm'}</p><span class="go">${I('play')} Başla</span></button>
         <div style="display:flex;justify-content:center;margin-top:6px"><button class="btn plain" data-go="#/test" style="height:38px;font-size:15px;width:auto">Testi ayarla</button></div></div>
       <div class="card hero" style="margin-top:6px">
@@ -353,7 +359,6 @@
         </div>
       </div>
       ${lcard ? `<div><div class="gh">Öğren</div>${lcard}</div>` : ''}${qcard}${lastCard}
-      <div><div class="gh big">Dersler</div><div class="group">${courses}</div></div>
       <div><div class="gh big">Hızlı oyunlar</div><div class="hscroll">${tiles}</div></div>
     </div>`;
   }
@@ -378,20 +383,47 @@
       <div class="gf" style="margin:0 4px 6px">Sınavdan önceki gece bir kez baştan sona oku. Yanlış yaptığın konular kırmızı etiketle işaretli; oradan hemen 10 soru çözebilirsin.</div>
       ${secs}</div>`;
   }
-  function renderCourse(cid, still) {
+  const secOf = g => g.mode === 'lesson' ? 'learn' : g.mode === 'open' ? 'open' : 'test';
+  function hubStats(cid) {
+    const lessons = D.lessons.filter(l => l.d === cid), opens = D.open.filter(o => o.d === cid), every = allItems(cid);
+    const mc = D.mcq.filter(q => q.d === cid).length, tf = D.tf.filter(q => q.d === cid).length, fb = D.fb.filter(q => q.d === cid).length;
+    return { lessons, opens, every, mc, tf, fb, ld: lessons.filter(l => S.lessons[l.id]).length, od: opens.filter(o => S.open[o.id] != null).length, m: mastery(every) };
+  }
+  function renderHub(cid) {
+    const c = COURSE[cid], h = hubStats(cid), ex = S.exams[cid];
+    const days = ex && ex >= today() ? Math.round((new Date(ex) - new Date(today())) / 864e5) : null;
+    const seenN = h.every.filter(q => S.perQ[q.id]).length, due = dueIds(cid).length;
+    const card = (k, ic, title, desc, stat, p) => `<button class="sec press" data-go="#/c/${cid}/${k}" style="--cc:${c.c}">
+        <div class="secic">${I(ic)}</div>
+        <div class="secb"><b>${title}</b><span>${desc}</span>
+        <div class="secst"><i>${stat}</i>${p != null ? `<div class="pbar"><i style="width:${p}%;background:${c.c}"></i></div>` : ''}</div></div>${I('chevR', 'chev')}</button>`;
+    return nav(c.name, `<button class="nbtn" data-go="#/">${I('chevL')}Dersler</button>`) + `<div class="rise">
+      <div class="hubhead" style="--cc:${c.c}">${sq(c.i, c.c, 'xl')}<div style="min-width:0"><div class="large" style="font-size:30px;line-height:1.1">${esc(c.name)}</div>
+        <div class="sub2" style="font-size:15px;margin-top:4px">%${h.m} hâkimiyet · ${seenN}/${h.every.length} soru görüldü${days != null ? ` · <b style="color:var(--red)">sınava ${days === 0 ? 'bugün' : days + ' gün'}</b>` : ''}</div>
+        <div class="pbar" style="margin-top:8px"><i style="width:${h.m}%;background:${c.c}"></i></div></div></div>
+      <div class="secs">
+        ${card('learn', 'cap', 'Öğren', 'Konuyu adım adım: olay, anlatım, mini sorular, sıralama, sürükle-yerleştir', `${h.ld}/${h.lessons.length} ders tamamlandı`, pct(h.ld, h.lessons.length || 1))}
+        ${card('test', 'doc', 'Test', 'Çoktan seçmeli, doğru-yanlış, boşluk doldurma, deneme sınavı', `${h.mc} test · ${h.tf} D/Y · ${h.fb} boşluk`, h.m)}
+        ${card('open', 'pencil', 'Açık Uçlu', 'Klasik ve olay soruları; yaz, puan noktalarıyla değerlendir', `${h.od}/${h.opens.length} soru çözüldü`, pct(h.od, h.opens.length || 1))}
+      </div>
+      ${due ? `<div class="group" style="margin-top:14px"><button class="cell ic" data-act="srs" data-c="${cid}">${sq('repeat', 'var(--blue)')}<div class="body"><div class="t">Tekrar zamanı gelen ${due} soru</div><div class="s">Unutmadan hemen önce tekrar</div></div>${I('chevR', 'chev')}</button></div>` : ''}
+      <button class="card press sumcard" data-go="#/ozet/${cid}">${sq('moon', c.c)}<div><b>Son gece özeti</b><span>Bütün konuların ezber noktaları tek sayfada</span></div>${I('chevR', 'chev')}</button>
+    </div>`;
+  }
+  function renderCourse(cid, tab) {
     const c = COURSE[cid], all = courseItems(cid), every = allItems(cid);
     const lessons = D.lessons.filter(l => l.d === cid), opens = D.open.filter(o => o.d === cid);
-    const tab = S.ctab[cid] || (lessons.length ? 'learn' : 'test');
+    const still = false;
     const m = mastery(every), seenN = every.filter(q => S.perQ[q.id]).length, due = dueIds(cid).length;
     const ex = S.exams[cid];
-    const seg = `<div class="seg ctabs">${[['learn', 'Öğren'], ['test', 'Test'], ['open', 'Açık Uçlu']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="ctab" data-c="${cid}" data-k="${k}">${n}</button>`).join('')}</div>`;
-    const head = `<div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(c.i, c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${esc(c.name)}</div><div class="sub2" style="font-size:15px">${every.length} soru · ${seenN} çözüldü · %${m} hâkimiyet${ex ? ' · sınav ' + new Date(ex).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : ''}</div></div></div>`;
+    const TT = { learn: ['cap', 'Öğren'], test: ['doc', 'Test'], open: ['pencil', 'Açık Uçlu'] };
+    const seg = `<div class="seg ctabs">${Object.entries(TT).map(([k, [, n]]) => `<button class="${tab === k ? 'on' : ''}" data-act="ctab" data-c="${cid}" data-k="${k}">${n}</button>`).join('')}</div>`;
+    const head = `<div style="display:flex;gap:14px;align-items:center;margin:2px 0 6px">${sq(TT[tab][0], c.c, 'lg')}<div style="min-width:0"><div class="large" style="font-size:30px">${TT[tab][1]}</div><div class="sub2" style="font-size:15px">${esc(c.name)} · %${m} hâkimiyet</div></div></div>`;
     let body = '';
     if (tab === 'learn') {
       const lt = lessons.map(l => { const st = S.lessons[l.id]; return `<button class="cell ic lesson" data-act="lesson" data-id="${l.id}">${sq(st ? 'check' : 'cap', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${esc(l.title)}</div><div class="s">${l.steps.length} adım · ~${l.min || 6} dk${st ? ' · tamamlandı' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
       const covered = new Set(lessons.flatMap(l => [l.t].concat(l.ts || []))); const rest = topicsOf(cid).filter(t => !covered.has(t));
-      body = `<button class="card press sumcard" data-go="#/ozet/${cid}">${sq('moon', c.c)}<div><b>Son gece özeti</b><span>Bütün konuların ezber noktaları tek sayfada · ${new Set(D.mcq.filter(q => q.d === cid && q.tip).map(q => q.tip)).size} not</span></div>${I('chevR', 'chev')}</button>
-        <div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
+      body = `<div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
         ${lt ? `<div><div class="gh">Dersler</div><div class="group">${lt}</div></div>` : ''}
         ${rest.length ? `<div><div class="gh">Hazırlanıyor · ${rest.length} konu</div><div class="group">${rest.map(t => `<div class="cell soon"><div class="body"><div class="t">${esc(t)}</div></div><span class="tiny">yakında</span></div>`).join('')}</div><div class="gf">Bu konuların etkileşimli dersleri sıradaki güncellemelerde gelecek. Şimdilik Test bölümünden çalışabilirsin.</div></div>` : ''}`;
     } else if (tab === 'test') {
@@ -422,8 +454,8 @@
       body = `<div class="gf" style="margin:14px 4px 0">Cevabını sınav kâğıdına yazar gibi yaz. Sonra puan noktalarını gör, kendini puanla. İstersen "Hocaya sor" ile cevabını kopyalayıp sohbette değerlendirt.</div>
         ${units.length ? `<div><div class="gh">Konular</div><div class="group">${units.map(u => { const l = opens.filter(o => o.t === u), d = l.filter(o => S.open[o.id] != null).length; return `<button class="cell ic" data-act="openunit" data-c="${cid}" data-u="${esc(u)}">${sq('pencil', 'var(--purple)')}<div class="body"><div class="t">${esc(u)}</div><div class="s">${l.length} soru · ${d} çözüldü</div></div>${I('chevR', 'chev')}</button>`; }).join('')}</div></div>` : `<div class="card empty">${sq('pencil', 'var(--label3)')}<h3>Hazırlanıyor</h3><p>Bu dersin açık uçlu ve olay soruları sıradaki güncellemelerde eklenecek.</p></div>`}`;
     }
-    return nav(c.name, `<button class="nbtn" data-go="#/">${I('chevL')}Bugün</button>`) + `
-    <div class="${still ? '' : 'rise'}">${head}${seg}${body}</div>`;
+    return nav(TT[tab][1], `<button class="nbtn" data-go="#/c/${cid}">${I('chevL')}${esc(SHORT[cid] || c.name)}</button>`) + `
+    <div class="rise">${head}${seg}${body}</div>`;
   }
 
   /* --- test kurulumu --- */
@@ -1194,7 +1226,7 @@
       case 'topictest': game = null; startTest({ cid: el.dataset.c, t: el.dataset.t, n: 10, mode: 'learn', pick: 'smart' }); break;
       case 'topictf': game = null; startGame('tf', el.dataset.c, el.dataset.t); break;
       case 'topicfb': game = null; startGame('fb', el.dataset.c, el.dataset.t); break;
-      case 'ctab': S.ctab[el.dataset.c] = el.dataset.k; save(); haptic(6); { const v = $app.querySelector('.view'); const y = scrollY; v.className = 'view none'; v.innerHTML = renderCourse(el.dataset.c, true); scrollTo(0, Math.min(y, 120)); onScroll(); } break;
+      case 'ctab': go('#/c/' + el.dataset.c + '/' + el.dataset.k); break;
       case 'lesson': startGame('lesson', null, null, el.dataset.id); break;
       case 'openunit': startGame('open', el.dataset.c, el.dataset.u); break;
       case 'srs': { const ids = dueIds(el.dataset.c || null); if (!ids.length) { toast('check', 'var(--green)', 'Bugün tekrar edecek soru kalmadı'); break; } startGame('mix', el.dataset.c || '', null, ids); break; }
@@ -1240,9 +1272,9 @@
       case 'next': haptic(6); next(); break;
       case 'quit':
         if (g && !g.done && (g.mode === 'test' ? Object.keys(g.ans).length > 0 : (g.ok + g.bad > 0 || (g.known || 0) > 0))) alertBox(g.mode === 'test' ? 'Testten çıkılsın mı?' : 'Oyundan çıkılsın mı?', g.mode === 'test' && g.tmode === 'exam' ? 'Sınav modundaki cevapların kaydedilmez.' : 'Şimdiye kadar verdiğin cevaplar kaydedildi.', 'Çık', () => { stopTimer(); game = null; go(g.cid ? '#/c/' + g.cid : '#/'); }, true);
-        else { stopTimer(); game = null; go(g && g.cid ? '#/c/' + g.cid : '#/'); }
+        else { stopTimer(); game = null; go(g && g.cid ? '#/c/' + g.cid + '/' + secOf(g) : '#/'); }
         break;
-      case 'quitdone': { const c = g && g.cid; game = null; go(c ? '#/c/' + c : '#/'); break; }
+      case 'quitdone': { const c = g && g.cid, sc = g && secOf(g); game = null; go(c ? '#/c/' + c + '/' + sc : '#/'); break; }
       case 'again': { const m = g.mode, c = g.cid, t = g.topic; game = null; lastDepth = 1; startGame(m, c, t); break; }
       case 'reveal': { const ta = document.getElementById('oa'), o = g.qs[g.oi]; const txt = ta ? ta.value.trim() : ''; g.ost.txt = txt; S.openTxt[o.id] = txt; const nt = ' ' + norm(txt) + ' '; g.ost.auto = {}; o.p.forEach((_, i) => { const kw = (o.k && o.k[i]) || []; if (txt && kw.some(k => { const nk = norm(k); return nk && nt.includes(nk.length <= 3 ? ' ' + nk + ' ' : nk); })) { g.ost.chk[i] = true; g.ost.auto[i] = true; } }); g.ost.show = true; save(); sfx('whoosh'); repaint(); scrollTo(0, 0); break; }
       case 'chk': g.ost.chk[+el.dataset.i] = !g.ost.chk[+el.dataset.i]; haptic(6); sfx('select'); repaint(true); break;
