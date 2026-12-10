@@ -528,21 +528,21 @@
     if (q.c) { const m = q.q.match(/^(.*[.!])\s+([^.!]*\?)$/); if (m) stem = esc(m[1]) + `<span class="ask">${esc(m[2])}</span>`; }
     const top = `<div class="ttop"><div class="r1"><button class="nbtn circle" data-act="${review ? 'backres' : 'quit'}" aria-label="Kapat">${I(review ? 'chevL' : 'x')}</button><div class="ti"><b>${esc(testTitle(g))}</b><span class="tm">${sub}</span></div><button class="nbtn circle" data-act="map" aria-label="Soru haritası">${I('grid')}</button></div><div class="prog"><i style="width:${progress}%"></i></div></div>`;
     const head = `<div class="qhead"><span class="qnum">Soru ${g.i + 1} / ${g.items.length}</span><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[q.d]}</span><span class="sp"></span>${review ? '' : `<button class="flag ${g.flags[g.i] ? 'on' : ''}" data-act="flagq">${I('flag')} ${g.flags[g.i] ? 'İşaretli' : 'İşaretle'}</button>`}</div><div class="tiny" style="margin:-2px 0 10px">${esc(q.t)}</div>`;
-    let body = `<div class="qtext ${q.c ? 'case' : ''}">${stem}</div>`;
+    let body = `<div class="qtext ${q.c ? 'case' : ''}">${stem}</div>${q.g ? graphSVG(q.g) : ''}`;
     const sel = g.ans[g.i];
     if (!showSol) {
-      body += '<div class="opts">' + it.order.map((oi, k) => `<button class="opt ${sel === oi ? 'sel' : ''}" data-act="tpick" data-o="${oi}"><span class="k">${L[k]}</span><span>${esc(q.o[oi])}</span></button>`).join('') + '</div>';
+      body += `<div class="opts${q.o.some(o => o[0] === '§') ? ' gopts' : ''}">` + it.order.map((oi, k) => `<button class="opt ${sel === oi ? 'sel' : ''}" data-act="tpick" data-o="${oi}"><span class="k">${L[k]}</span><span>${optH(q.o[oi])}</span></button>`).join('') + '</div>';
     } else {
       const ok = sel === q.a, empty = sel === undefined;
       const fr = g.fresh === g.i ? ' fresh' : '';
       body += `<div class="verdict ${empty ? 'empty' : ok ? 'ok' : 'bad'}${fr}">${sq(empty ? 'info' : ok ? 'check' : 'x', empty ? 'var(--label3)' : ok ? 'var(--green)' : 'var(--red)')}${empty ? 'Boş bıraktın' : ok ? 'Doğru cevap' : 'Yanlış cevap'}</div>`;
-      body += `<div class="opts sol${fr}">` + it.order.map((oi, k) => {
+      body += `<div class="opts sol${fr}${q.o.some(o => o[0] === '§') ? ' gopts' : ''}">` + it.order.map((oi, k) => {
         const isA = oi === q.a, isP = oi === sel;
         const cls = isA ? 'ok' : isP ? 'bad' : '';
         const mark = isA ? I('check') : isP ? I('x') : L[k];
         const lab = isA ? (isP ? 'Senin cevabın · doğru' : 'Doğru cevap') : isP ? 'Senin cevabın' : '';
         const x = q.x && q.x[oi] ? q.x[oi] : (isA && q.e ? q.e : '');
-        return `<div class="opt ${cls}${isP ? ' pk' : ''}" style="--d:${k}"><div class="row1"><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></div>${lab ? `<div class="badge2">${lab}</div>` : ''}${x ? `<div class="xp">${esc(x)}</div>` : ''}</div>`;
+        return `<div class="opt ${cls}${isP ? ' pk' : ''}" style="--d:${k}"><div class="row1"><span class="k">${mark}</span><span>${optH(q.o[oi])}</span></div>${lab ? `<div class="badge2">${lab}</div>` : ''}${x ? `<div class="xp">${esc(x)}</div>` : ''}</div>`;
       }).join('') + '</div>';
       if (q.tip) body += `<div class="tip"><b>${I('bulb')} Sınav ipucu</b>${esc(q.tip)}</div>`;
       const nt = S.notes[q.id];
@@ -742,10 +742,10 @@
     } else {
       let stem = esc(q.q);
       if (q.c) { const m = q.q.match(/^(.*[.!])\s+([^.!]*\?)$/); if (m) stem = esc(m[1]) + `<span class="ask">${esc(m[2])}</span>`; }
-      body = `${meta}<div class="qtext ${q.c ? 'case' : ''}">${stem}</div><div class="opts">` + it.order.map((oi, k) => {
+      body = `${meta}<div class="qtext ${q.c ? 'case' : ''}">${stem}</div>${q.g ? graphSVG(q.g) : ''}<div class="opts${q.o.some(o => o[0] === '§') ? ' gopts' : ''}">` + it.order.map((oi, k) => {
         let cls = ''; if (g.answered) cls = oi === q.a ? 'ok' : oi === g.pick ? 'bad' : 'dim';
         const mark = cls === 'ok' ? I('check') : cls === 'bad' ? I('x') : L[k];
-        return `<button class="opt ${cls}${g.answered && oi === g.pick ? ' pk' : ''}" data-act="pick" data-o="${oi}" ${g.answered ? 'disabled' : ''}><span class="k">${mark}</span><span>${esc(q.o[oi])}</span></button>`;
+        return `<button class="opt ${cls}${g.answered && oi === g.pick ? ' pk' : ''}" data-act="pick" data-o="${oi}" ${g.answered ? 'disabled' : ''}><span class="k">${mark}</span><span>${optH(q.o[oi])}</span></button>`;
       }).join('') + '</div>';
     }
     let sh = '';
@@ -822,7 +822,7 @@
 
   /* ---------- etkileşimli ders ---------- */
   const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').split(/\n\n+/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
-  const stepDone = (k, st) => ['read', 'compare', 'hook', 'dhondt'].includes(k) || !!(st && st.done);
+  const stepDone = (k, st) => ['read', 'compare', 'hook', 'dhondt', 'market'].includes(k) || !!(st && st.done);
   function renderLesson() {
     const g = game, L = g.L, step = L.steps[g.si], st = g.st[g.si] || (g.st[g.si] = {}), c = COURSE[L.d];
     const last = g.si === L.steps.length - 1, done = stepDone(step.k, st);
@@ -870,6 +870,13 @@
           <div id="dhout">${dhOut(step, st)}</div></div>${step.note ? `<div class="tip" style="margin-top:12px"><b>${I('bulb')} Dene</b>${esc(step.note)}</div>` : ''}`;
         break;
       }
+      case 'market': {
+        if (st.d === undefined) { st.d = 0; st.s = 0; }
+        b = `${h}<div class="sub2" style="margin-bottom:12px">${esc(step.q)}</div><div class="card dh"><div id="mkout">${mkOut(st)}</div>
+          <div class="dhrow"><span>Talep</span><input type="range" class="mkr" data-k="d" min="-3" max="3" step="0.5" value="${st.d}"><b id="mkd">${st.d > 0 ? '+' : ''}${st.d}</b></div>
+          <div class="dhrow"><span>Arz</span><input type="range" class="mkr" data-k="s" min="-3" max="3" step="0.5" value="${st.s}"><b id="mks">${st.s > 0 ? '+' : ''}${st.s}</b></div></div>${step.note ? `<div class="tip" style="margin-top:12px"><b>${I('bulb')} Dene</b>${esc(step.note)}</div>` : ''}`;
+        break;
+      }
       case 'compare': b = `${h}<div class="cmp"><table><thead><tr>${step.cols.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${step.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; break;
       case 'hook': b = `${h}<div class="hooks">${step.items.map(x => `<div class="hk">${I('bulb')}<span>${md(x).replace(/^<p>|<\/p>$/g, '')}</span></div>`).join('')}</div>`; break;
       case 'check': {
@@ -883,6 +890,36 @@
     const foot = `<div class="navbar2"><div><button class="btn gray" data-act="lprev" ${g.si === 0 ? 'disabled' : ''}>${I('chevL')}</button><button class="btn" data-act="lnext" ${canNext ? '' : 'disabled'}>${nextLbl} ${I('chevR')}</button></div></div>`;
     return gtop(pct(g.si + (done ? 1 : 0), L.steps.length), `<div class="st">${g.si + 1}/${L.steps.length}</div>`) + `<div class="qmeta"><span class="tag c" style="background:${c.c}">${I(c.i)} ${SHORT[L.d]}</span><span class="tag">${esc(L.title)}</span></div><div class="lesson-step fresh">${b}</div><div style="height:120px"></div>` + foot;
   }
+  /* ---------- iktisat grafik motoru ---------- */
+  function optH(o) { if (o && o[0] === '§') { try { return graphSVG(JSON.parse(o.slice(1)), true); } catch (e) { return esc(o); } } return esc(o); }
+  function graphSVG(sp, small) {
+    const W = 300, H = 244, x0 = 34, y0 = 214, xw = 250, yh = 180;
+    const X = q => x0 + q / 10 * xw, Y = p => y0 - p / 10 * yh;
+    const col = { D: 'var(--blue)', S: 'var(--green)', C: 'var(--orange)', X: 'var(--label2)' };
+    let o = `<line x1="${x0}" y1="${y0}" x2="${x0 + xw + 6}" y2="${y0}" class="ax"/><line x1="${x0}" y1="${y0}" x2="${x0}" y2="${y0 - yh - 8}" class="ax"/>`;
+    const ax = sp.ax || ['Miktar (Q)', 'Fiyat (P)'];
+    o += `<text x="${x0 + xw}" y="${y0 + 18}" class="axl" text-anchor="end">${esc(ax[0])}</text><text x="${x0 - 6}" y="${y0 - yh - 12}" class="axl">${esc(ax[1])}</text>`;
+    const line = (k, s, m) => { // pivot (5+s, 5)
+      if (m === 'v') return [[5 + s, 0], [5 + s, 10]];
+      if (m === 0) return [[0, 5 + s], [10, 5 + s]];
+      const sg = k === 'D' ? -1 : 1, pts = []; for (const q of [0, 10]) { let p = 5 + sg * m * (q - 5 - s); pts.push([q, p]); }
+      // clip to box
+      const clip = ([a, b], [c, d]) => { const res = []; const f = t => [a + (c - a) * t, b + (d - b) * t]; let t0 = 0, t1 = 1; const lim = (pp, qq) => { if (pp === 0) return qq >= 0; const r = qq / pp; if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } return true; }; const dx = c - a, dy = d - b; if (lim(-dx, a) && lim(dx, 10 - a) && lim(-dy, b) && lim(dy, 10 - b)) return [f(t0), f(t1)]; return null; };
+      return clip(pts[0], pts[1]);
+    };
+    const eqOf = (A, B) => { // D: p=5-mA(q-5-sA), S: p=5+mB(q-5-sB)
+      if (A.m === 'v') { const q = 5 + A.s; return [q, 5 + B.m * (q - 5 - B.s)]; }
+      if (B.m === 'v') { const q = 5 + B.s; return [q, 5 - A.m * (q - 5 - A.s)]; }
+      const q = (A.m * (5 + A.s) + B.m * (5 + B.s)) / (A.m + B.m); return [q, 5 - A.m * (q - 5 - A.s)];
+    };
+    (sp.ppf || []).forEach((r, i) => { const pts = []; for (let a = 0; a <= 90; a += 5) { const t = a * Math.PI / 180; pts.push(`${X(r * Math.cos(t))},${Y(r * Math.sin(t))}`); } o += `<polyline points="${pts.join(' ')}" class="cv" style="stroke:${i ? 'var(--orange)' : 'var(--blue)'}" fill="none"${i ? ' stroke-dasharray="6 4"' : ''}/><text x="${X(r * .72) + 6}" y="${Y(r * .72) - 6}" class="lb" style="fill:${i ? 'var(--orange)' : 'var(--blue)'}">ÜİS${sp.ppf.length > 1 ? (i + 1) : ''}</text>`; });
+    (sp.c || []).forEach(c => { const m = c.m === undefined ? 1 : c.m, seg = line(c.k, c.s || 0, m); if (!seg) return; const cl = col[c.k] || col.X; o += `<line x1="${X(seg[0][0])}" y1="${Y(seg[0][1])}" x2="${X(seg[1][0])}" y2="${Y(seg[1][1])}" class="cv" style="stroke:${cl}"${c.d ? ' stroke-dasharray="6 4"' : ''}/>`; const e = c.k === 'D' ? seg[1] : seg[1]; o += `<text x="${Math.min(X(e[0]) + 4, W - 24)}" y="${Math.max(Y(e[1]) + (c.k === 'D' ? -4 : 12), 12)}" class="lb" style="fill:${cl}">${esc(c.lab || c.k)}</text>`; });
+    (sp.h || []).forEach(([p, lab]) => { o += `<line x1="${x0}" y1="${Y(p)}" x2="${x0 + xw}" y2="${Y(p)}" class="cv" style="stroke:var(--orange)" stroke-dasharray="4 4"/><text x="${x0 + xw}" y="${Y(p) - 5}" class="lb" text-anchor="end" style="fill:var(--orange)">${esc(lab)}</text>`; });
+    (sp.eq || []).forEach(([a, b, lab]) => { const A = Object.assign({ s: 0, m: 1 }, sp.c[a]), B = Object.assign({ s: 0, m: 1 }, sp.c[b]); const [q, p] = eqOf(A, B); o += `<line x1="${X(q)}" y1="${Y(p)}" x2="${X(q)}" y2="${y0}" class="gd"/><line x1="${x0}" y1="${Y(p)}" x2="${X(q)}" y2="${Y(p)}" class="gd"/><circle cx="${X(q)}" cy="${Y(p)}" r="4.5" class="pt"/>${lab ? `<text x="${X(q) + 7}" y="${Y(p) - 7}" class="lb">${esc(lab)}</text>` : ''}`; });
+    (sp.pts || []).forEach(([q, p, lab]) => { o += `<circle cx="${X(q)}" cy="${Y(p)}" r="4.5" class="pt"/><text x="${X(q) + 7}" y="${Y(p) - 7}" class="lb">${esc(lab)}</text>`; });
+    (sp.arrow || []).forEach(([a, b, c, d]) => { o += `<line x1="${X(a)}" y1="${Y(b)}" x2="${X(c)}" y2="${Y(d)}" class="ar" marker-end="url(#ah)"/>`; });
+    return `<svg class="gsvg${small ? ' sm' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--label2)"/></marker></defs>${o}</svg>`;
+  }
   const L_ = i => 'ABCDE'[i];
   function dhCalc(votes, seats, baraj, m) {
     const tot = votes.reduce((a, b) => a + b, 0), ok = votes.map(v => tot > 0 && v * 100 >= baraj * tot && v > 0);
@@ -894,6 +931,14 @@
     const r = dhCalc(st.v, st.s, st.b, st.m), cols = 5, fmt = x => Math.round(x).toLocaleString('tr-TR');
     return `<div class="dht"><table><thead><tr><th></th>${[...Array(cols).keys()].map(k => `<th>÷${r.div(k)}</th>`).join('')}</tr></thead><tbody>${step.parties.map((p, i) => `<tr class="${r.ok[i] ? '' : 'out'}"><th>${esc(p)}</th>${[...Array(cols).keys()].map(k => `<td class="${r.wins.has(i + ':' + k) ? 'win' : ''}">${fmt(st.v[i] / r.div(k))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <div class="dhres">${step.parties.map((p, i) => `<span class="${r.ok[i] ? '' : 'out'}"><b>${esc(p)}</b> ${r.got[i]}${r.ok[i] ? '' : ' · baraj altı'}</span>`).join('')}</div>`;
+  }
+  function mkOut(st) {
+    const sp = { c: [{ k: 'D', s: 0, lab: 'D₁' }, { k: 'S', s: 0, lab: 'S₁' }], eq: [[0, 1, 'E₁']] };
+    if (st.d) sp.c.push({ k: 'D', s: st.d, lab: 'D₂', d: 1 }); if (st.s) sp.c.push({ k: 'S', s: st.s, lab: 'S₂', d: 1 });
+    if (st.d || st.s) sp.eq.push([st.d ? 2 : 0, st.s ? sp.c.length - 1 : 1, 'E₂']);
+    const q = 5 + (st.d + st.s) / 2, p = 5 + (st.d - st.s) / 2;
+    const ar = v => Math.abs(v) < .01 ? 'değişmez' : v > 0 ? `artar (${String(+v.toFixed(2)).replace('.', ',')})` : `azalır (${String(+v.toFixed(2)).replace('.', ',')})`;
+    return graphSVG(sp) + `<div class="dhres"><span><b>Fiyat</b> ${ar(p - 5)}</span><span><b>Miktar</b> ${ar(q - 5)}</span></div>`;
   }
   function dhUpdate() {
     const g = game; if (!g || g.mode !== 'lesson') return; const step = g.L.steps[g.si], st = g.st[g.si];
@@ -1083,8 +1128,9 @@
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'tlr' && game && game.mode === 'lesson') tlInput(+e.target.value);
-    if (game && game.mode === 'lesson' && (e.target.classList.contains('dhin') || e.target.classList.contains('dhr'))) {
+    if (game && game.mode === 'lesson' && (e.target.classList.contains('dhin') || e.target.classList.contains('dhr') || e.target.classList.contains('mkr'))) {
       const st = game.st[game.si]; if (!st) return;
+      if (e.target.classList.contains('mkr')) { st[e.target.dataset.k] = +e.target.value; const o = document.getElementById('mkout'); if (o) o.innerHTML = mkOut(st); const l = document.getElementById('mk' + e.target.dataset.k); if (l) l.textContent = (+e.target.value > 0 ? '+' : '') + e.target.value; sfx('tick', true, false); if (!st.done) { st.done = true; const nb = document.querySelector('[data-act=lnext]'); if (nb) nb.disabled = false; } return; }
       if (e.target.classList.contains('dhin')) st.v[+e.target.dataset.i] = Math.max(0, parseInt(String(e.target.value).replace(/\D/g, '')) || 0);
       else { st[e.target.dataset.k] = +e.target.value; sfx('tick', true, false); }
       dhUpdate();
