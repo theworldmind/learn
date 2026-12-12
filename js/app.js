@@ -22,7 +22,7 @@
   /* ---------- depolama ---------- */
   const dstr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const today = () => dstr(new Date());
-  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, openTxt: {}, lessons: {}, reports: {}, ctab: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, tick: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
+  const defaults = () => ({ name: '', onboarded: false, xp: 0, answered: 0, correct: 0, streak: { last: null, days: 0 }, daily: { date: today(), n: 0 }, goal: 20, perQ: {}, wrong: {}, best: {}, cards: {}, open: {}, openTxt: {}, lessons: {}, konu: {}, reports: {}, ctab: {}, badges: [], maxCombo: 0, hist: {}, exams: {}, notes: {}, qotd: null, lastTest: null, testPref: { cid: '', n: 20, mode: 'learn', pick: 'smart' }, settings: { sound: true, tick: true, vib: true, theme: 'light', style: 'paper', fs: 'm' } });
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
   S.settings = Object.assign(defaults().settings, S.settings || {});
@@ -217,7 +217,7 @@
 
   /* ---------- yönlendirme ---------- */
   let game = null, lastDepth = 0, lastTab = 'home';
-  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel') || h.startsWith('#/ozet')) ? 2 : h.startsWith('#/c/') ? (h.split('/').length > 3 ? 2 : 1) : 0;
+  const depthOf = h => h === '#/play' ? 3 : (h === '#/test' || h.startsWith('#/duel') || h.startsWith('#/ozet') || h.startsWith('#/k/')) ? 2 : h.startsWith('#/c/') ? (h.split('/').length > 3 ? 2 : 1) : 0;
   function go(h) { if (location.hash === h || (!location.hash && h === '#/')) render(); else location.hash = h; }
   window.addEventListener('hashchange', () => { if (game && location.hash !== '#/play') { stopTimer(); game = null; } render(); });
 
@@ -234,6 +234,7 @@
       $tab.classList.remove('hide');
       if (parts[0] === 'c' && COURSE[parts[1]]) html = ['learn', 'test', 'open'].includes(parts[2]) ? renderCourse(parts[1], parts[2]) : renderHub(parts[1]);
       else if (parts[0] === 'ozet' && COURSE[parts[1]]) { html = renderSummary(parts[1]); tab = null; }
+      else if (parts[0] === 'k' && COURSE[parts[1]]) { html = renderKonu(parts[1], +parts[2] || 0); tab = null; }
       else if (parts[0] === 'test') { html = renderTestSetup(); tab = null; }
       else if (parts[0] === 'duel') { html = renderDuelIntro(parts); tab = null; }
       else if (parts[0] === 'review') { tab = 'review'; html = renderReview(); }
@@ -383,6 +384,26 @@
       <div class="gf" style="margin:0 4px 6px">Sınavdan önceki gece bir kez baştan sona oku. Yanlış yaptığın konular kırmızı etiketle işaretli; oradan hemen 10 soru çözebilirsin.</div>
       ${secs}</div>`;
   }
+
+  const konuOf = cid => (D.konu || []).filter(k => k.d === cid);
+  function renderKonu(cid, n) {
+    const c = COURSE[cid], list = konuOf(cid), k = list[n];
+    if (!k) return renderHub(cid);
+    if (!S.konu) S.konu = {};
+    const ts = k.ts.filter(t => D.mcq.some(q => q.d === cid && q.t === t));
+    const qn = D.mcq.filter(q => q.d === cid && k.ts.includes(q.t)).length + D.tf.filter(q => q.d === cid && k.ts.includes(q.t)).length + D.fb.filter(q => q.d === cid && k.ts.includes(q.t)).length;
+    const read = S.konu[k.id];
+    const prev = n > 0 ? `<button class="btn gray" data-go="#/k/${cid}/${n - 1}">${I('chevL')} Önceki</button>` : '<span></span>';
+    const next = n < list.length - 1 ? `<button class="btn gray" data-go="#/k/${cid}/${n + 1}">Sonraki ${I('chevR')}</button>` : '<span></span>';
+    return nav('Konu anlatımı', `<button class="nbtn" data-go="#/c/${cid}/learn">${I('chevL')}Öğren</button>`) + `<div class="rise konu">
+      <div class="khead" style="--cc:${c.c}"><span class="kno">${n + 1}/${list.length}</span><h1>${esc(k.title)}</h1><div class="sub2">${esc(c.name)} · ~${k.min} dk okuma${qn ? ` · ${qn} soru` : ''}</div></div>
+      <article class="kbody">${k.html}</article>
+      <div class="kact">
+        <button class="btn ${read ? 'gray' : ''}" data-act="konuread" data-id="${k.id}">${I('check')} ${read ? 'Okundu olarak işaretli' : 'Okudum, işaretle'}</button>
+        ${ts.length ? `<div class="pills" style="justify-content:center;margin-top:10px">${ts.map(t => `<button class="pillbtn" data-act="topictest" data-c="${cid}" data-t="${esc(t)}">${I('play')} ${esc(t)} · 10 soru</button>`).join('')}</div>` : ''}
+        <div class="knav">${prev}${next}</div>
+      </div></div>`;
+  }
   const secOf = g => g.mode === 'lesson' ? 'learn' : g.mode === 'open' ? 'open' : 'test';
   function hubStats(cid) {
     const lessons = D.lessons.filter(l => l.d === cid), opens = D.open.filter(o => o.d === cid), every = allItems(cid);
@@ -402,7 +423,7 @@
         <div class="sub2" style="font-size:15px;margin-top:4px">%${h.m} hâkimiyet · ${seenN}/${h.every.length} soru görüldü${days != null ? ` · <b style="color:var(--red)">sınava ${days === 0 ? 'bugün' : days + ' gün'}</b>` : ''}</div>
         <div class="pbar" style="margin-top:8px"><i style="width:${h.m}%;background:${c.c}"></i></div></div></div>
       <div class="secs">
-        ${card('learn', 'cap', 'Öğren', 'Konuyu adım adım: olay, anlatım, mini sorular, sıralama, sürükle-yerleştir', `${h.ld}/${h.lessons.length} ders tamamlandı`, pct(h.ld, h.lessons.length || 1))}
+        ${card('learn', 'cap', 'Öğren', 'Konu anlatımı ve etkileşimli dersler: anlatım, tablolar, örnek olay, mini sorular', `${konuOf(cid).length ? konuOf(cid).filter(k => (S.konu || {})[k.id]).length + '/' + konuOf(cid).length + ' konu okundu · ' : ''}${h.ld}/${h.lessons.length} ders tamamlandı`, pct(h.ld, h.lessons.length || 1))}
         ${card('test', 'doc', 'Test', 'Çoktan seçmeli, doğru-yanlış, boşluk doldurma, deneme sınavı', `${h.mc} test · ${h.tf} D/Y · ${h.fb} boşluk`, h.m)}
         ${card('open', 'pencil', 'Açık Uçlu', 'Klasik ve olay soruları; yaz, puan noktalarıyla değerlendir', `${h.od}/${h.opens.length} soru çözüldü`, pct(h.od, h.opens.length || 1))}
       </div>
@@ -423,8 +444,11 @@
     if (tab === 'learn') {
       const lt = lessons.map(l => { const st = S.lessons[l.id]; return `<button class="cell ic lesson" data-act="lesson" data-id="${l.id}">${sq(st ? 'check' : 'cap', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${esc(l.title)}</div><div class="s">${l.steps.length} adım · ~${l.min || 6} dk${st ? ' · tamamlandı' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
       const covered = new Set(lessons.flatMap(l => [l.t].concat(l.ts || []))); const rest = topicsOf(cid).filter(t => !covered.has(t));
-      body = `<div class="gf" style="margin:14px 4px 0">Konuyu adım adım öğren: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
-        ${lt ? `<div><div class="gh">Dersler</div><div class="group">${lt}</div></div>` : ''}
+      const kl = konuOf(cid), kd = kl.filter(k => (S.konu || {})[k.id]).length;
+      const kt = kl.map((k, n) => { const st = (S.konu || {})[k.id]; return `<button class="cell ic" data-go="#/k/${cid}/${n}">${sq(st ? 'check' : 'doc', st ? 'var(--green)' : c.c)}<div class="body"><div class="t">${n + 1}. ${esc(k.title)}</div><div class="s">~${k.min} dk okuma${st ? ' · okundu' : ''}</div></div>${I('chevR', 'chev')}</button>`; }).join('');
+      body = `${kt ? `<div><div class="gh">Konu anlatımı · ${kd}/${kl.length} okundu</div><div class="group">${kt}</div><div class="gf">Kitap gibi oku: anlatım, tablolar, örnek olay ve sınav uyarıları. Sonunda o konudan hemen test çöz.</div></div>` : ''}
+        <div class="gf" style="margin:14px 4px 0">Etkileşimli dersler: olay, kısa anlatım, mini sorular, sürükle-yerleştir, zaman çizelgesi ve özet.</div>
+        ${lt ? `<div><div class="gh">Etkileşimli dersler</div><div class="group">${lt}</div></div>` : ''}
         ${rest.length ? `<div><div class="gh">Hazırlanıyor · ${rest.length} konu</div><div class="group">${rest.map(t => `<div class="cell soon"><div class="body"><div class="t">${esc(t)}</div></div><span class="tiny">yakında</span></div>`).join('')}</div><div class="gf">Bu konuların etkileşimli dersleri sıradaki güncellemelerde gelecek. Şimdilik Test bölümünden çalışabilirsin.</div></div>` : ''}`;
     } else if (tab === 'test') {
       const tfAll = D.tf.filter(q => q.d === cid), fbAll = D.fb.filter(q => q.d === cid);
@@ -1235,6 +1259,7 @@
       case 'fbw': if (!g || g.answered) return; { const it = g.items[g.i]; g.typed = el.dataset.w; g.bankOn = true; const r = fbCheck(g.typed, it.q.a); g.near = false; answer(r.ok); } break;
       case 'fbcheck': if (!g || g.answered) return; { const inp = document.getElementById('fbin'); const v = inp ? inp.value.trim() : ''; if (!v) { if (inp) { inp.focus(); inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); } return; } const it = g.items[g.i], r = fbCheck(v, it.q.a); g.typed = v; g.near = !!r.near; if (document.activeElement) document.activeElement.blur(); answer(r.ok); } break;
       case 'fbbank': g.bankOn = true; repaint(true); break;
+      case 'konuread': { if (!S.konu) S.konu = {}; const id = el.dataset.id; if (S.konu[id]) delete S.konu[id]; else { S.konu[id] = today(); toast('check', 'var(--green)', 'Konu okundu olarak işaretlendi'); } save(); render(); break; }
       case 'report': { const id = el.dataset.id; if (S.reports[id]) delete S.reports[id]; else S.reports[id] = today(); save(); el.classList.toggle('on', !!S.reports[id]); el.innerHTML = I('flag') + (S.reports[id] ? ' Bildirildi' : ' Hata bildir'); toast('flag', 'var(--orange)', S.reports[id] ? 'Soru işaretlendi. Profil > Hata bildirimleri' : 'İşaret kaldırıldı'); break; }
       case 'reports': { const ids = Object.keys(S.reports).filter(id => ITEMS[id]); const t = 'Mekteb-i Hukuk hata bildirimleri:\n\n' + ids.map(id => { const q = ITEMS[id]; return `[${id}] ${COURSE[q.d].name} · ${q.t}\n${q.q || q.s}`; }).join('\n\n'); sheet(`<h3>Hata bildirimleri</h3><div class="sub2" style="margin-bottom:10px">${ids.length} soru işaretli. Listeyi kopyalayıp sohbete yapıştır; inceleyip düzeltirim.</div><textarea readonly style="min-height:180px">${esc(t)}</textarea><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="btn gray" data-act="clearreports">Listeyi temizle</button><button class="btn" data-act="copyreports">Kopyala</button></div>`); break; }
       case 'copyreports': { const ids = Object.keys(S.reports).filter(id => ITEMS[id]); copyText('Mekteb-i Hukuk hata bildirimleri:\n\n' + ids.map(id => { const q = ITEMS[id]; return `[${id}] ${COURSE[q.d].name} · ${q.t}\n${q.q || q.s}`; }).join('\n\n'), 'Liste kopyalandı'); break; }

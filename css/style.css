@@ -699,3 +699,20 @@ textarea.exam{min-height:260px;background-image:repeating-linear-gradient(transp
 .secic{width:58px;height:58px;border-radius:18px;background:var(--cc);color:#f9f1df;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 16px -8px var(--cc)}.secic{font-size:28px}
 .secb{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.secb b{font-size:22px;font-weight:700}.secb>span{font-size:14px;color:var(--label2);line-height:1.35}
 .secst{margin-top:6px}.secst i{font-style:normal;font-size:13px;font-weight:700;color:var(--cc)}.secst .pbar{margin-top:5px}
+/* konu anlatımı */
+.konu .khead{margin:6px 4px 14px;border-left:4px solid var(--cc);padding-left:12px}
+.konu .khead h1{font-family:'Times New Roman',serif;font-size:27px;line-height:1.15;margin:4px 0}
+.konu .kno{font-size:12px;letter-spacing:.08em;color:var(--label2);text-transform:uppercase}
+.kbody{font-family:'Times New Roman',serif;font-size:18px;line-height:1.6;color:var(--label);padding:0 4px}
+.kbody h3{font-size:20px;margin:22px 0 8px;color:var(--accent,#7a1f2b);border-bottom:1px solid var(--sep,rgba(0,0,0,.1));padding-bottom:4px}
+.kbody p{margin:0 0 12px}.kbody ul,.kbody ol{margin:0 0 12px;padding-left:22px}.kbody li{margin:4px 0}
+.kbox{border-radius:12px;padding:10px 14px;margin:12px 0;font-size:16.5px;line-height:1.5}
+.kbox>b{display:block;font-family:-apple-system,system-ui,sans-serif;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+.kbox p{margin:0}.kbox.warn{background:rgba(196,40,40,.08);border-left:4px solid #b3261e}.kbox.warn>b{color:#b3261e}
+.kbox.ex{background:rgba(30,90,170,.07);border-left:4px solid #2b5fa8}.kbox.ex>b{color:#2b5fa8}
+.kbox.key{background:rgba(122,31,43,.07);border-left:4px solid #7a1f2b}.kbox.key>b{color:#7a1f2b}
+.ktbl{overflow-x:auto;margin:10px 0 14px;-webkit-overflow-scrolling:touch}
+.ktbl table{border-collapse:collapse;font-size:15.5px;min-width:100%}
+.ktbl th,.ktbl td{border:1px solid var(--sep,rgba(0,0,0,.15));padding:6px 8px;text-align:left;vertical-align:top}
+.ktbl th{background:rgba(122,31,43,.08)}
+.kact{margin:20px 4px 30px}.knav{display:flex;justify-content:space-between;gap:10px;margin-top:14px}.knav .btn{flex:1}
